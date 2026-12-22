@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: implemented.
+> Status: implemented
 
 ## Data model
 

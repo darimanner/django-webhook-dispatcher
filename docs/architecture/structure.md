@@ -18,7 +18,7 @@ src/
     targets.py  which URLs may be called
     sender.py   the outgoing HTTP request
   demo/         opt-in demo receiver and seed command
-tests/          health endpoint, app registration, proxy settings, model constraints, ingest, targets, signature, retry delays, sender, delivery, queue, task, API, admin, demo mode
+tests/          health endpoint, app registration, proxy settings, model constraints, ingest, targets, signature, retry delays, sender, delivery, queue, task, API, admin, demo mode, the code shown in the README
 ```
 
 Views and tasks stay thin: they parse input, call a service and shape the result. There is no repository or unit of work layer ([ADR-0001](../adr/0001-services-over-the-django-orm.md)).

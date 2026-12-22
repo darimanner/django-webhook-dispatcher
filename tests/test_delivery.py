@@ -14,7 +14,14 @@ from django.utils import timezone
 from webhooks.models import Delivery, Endpoint
 from webhooks.sender import SendResult
 from webhooks.services import delivery as delivery_service
-from webhooks.services.delivery import LEASE, DeliveryPending, claim, record, redeliver
+from webhooks.services.delivery import (
+    LEASE,
+    DeliveryPending,
+    claim,
+    record,
+    redeliver,
+    redeliver_finished,
+)
 from webhooks.services.queue import enqueue
 
 
@@ -362,6 +369,46 @@ def test_report_of_a_stalled_worker_after_a_redelivery(
     # A failure must leave the redelivery due, not push it back by the retry delay.
     assert stored.next_attempt_at == (due_at if outcome == Delivery.Status.PENDING else None)
     assert stored.attempts.get().number == 8
+
+
+def test_bulk_redelivery_reopens_the_finished_ones_and_queues_them_together(
+    make_delivery: Callable[..., Delivery],
+    django_capture_on_commit_callbacks: Any,
+    published: list[tuple[str, list[str]]],
+) -> None:
+    failed = make_delivery(**finished()).pk
+    succeeded = make_delivery(**finished("succeeded", 2)).pk
+    pending = make_delivery().pk
+    untouched = Delivery.objects.values().get(pk=pending)
+
+    with django_capture_on_commit_callbacks(execute=True) as callbacks:
+        reopened = redeliver_finished([failed, succeeded, pending, uuid.uuid4()])
+
+    assert reopened == 2
+    assert Delivery.objects.values().get(pk=pending) == untouched
+    stored = Delivery.objects.filter(pk__in=[failed, succeeded], status=Delivery.Status.PENDING)
+    assert dict(stored.values_list("pk", "max_attempts")) == {failed: 9, succeeded: 3}
+    # One publisher for the lot: a dead broker then costs one timeout, not one per row.
+    assert len(callbacks) == 1
+    assert sorted(args[0] for _, args in published) == sorted([str(failed), str(succeeded)])
+
+
+@pytest.mark.django_db(transaction=True)
+def test_bulk_redelivery_skips_what_a_concurrent_call_has_reopened(
+    make_delivery: Callable[..., Delivery], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pk = make_delivery(**finished()).pk
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with enqueue_held_open(monkeypatch) as stopped:
+            first = in_thread(pool, lambda: redeliver(pk))
+            assert stopped.wait(timeout=10)
+            second = in_thread(pool, lambda: redeliver_finished([pk]))
+            with pytest.raises(TimeoutError):
+                second.result(timeout=0.5)
+        first.result(timeout=10)
+
+        assert second.result(timeout=10) == 0
 
 
 @pytest.mark.django_db

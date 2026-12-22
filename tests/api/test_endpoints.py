@@ -120,6 +120,7 @@ def test_unknown_endpoint_is_404(api: APIClient) -> None:
     [
         ("event_types", []),
         ("event_types", [""]),
+        ("event_types", ["order.created", "order.created"]),
         ("event_types", None),
         ("event_types", "order.created"),
         ("event_types", ["x" * 101]),

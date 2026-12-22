@@ -2,8 +2,7 @@
 
 Outgoing webhook delivery service: accepts events, fans them out to subscribed endpoints and delivers them with retries via Celery.
 
-> Work in progress: events are signed, sent to every subscribed endpoint, retried on failure and logged, and nothing is lost when Redis or a worker dies. Endpoints outside the public internet are refused unless their host is listed in `WEBHOOKS_TRUSTED_HOSTS`. The admin is still to come.
-
+> Work in progress: events are signed, sent to every subscribed endpoint, retried on failure and logged, and nothing is lost when Redis or a worker dies. Endpoints outside the public internet are refused unless their host is listed in `WEBHOOKS_TRUSTED_HOSTS`.
 ## Stack
 
 - Python 3.13, Django, Django REST Framework
@@ -51,6 +50,10 @@ curl -i http://127.0.0.1:8000/api/v1/events/ \
 The first call answers 201, the same call again 200 with the same event, and another body under that key 409. Endpoints that receive events are managed at `/api/v1/endpoints/`; the signing secret is in the create response and nowhere else. `/api/v1/deliveries/` shows what was sent or is queued for whom, filtered by `status`, `endpoint` and `event`, and `/api/v1/deliveries/<id>/` adds the attempts. `POST /api/v1/deliveries/<id>/redeliver/` sends a finished delivery once more.
 
 Swagger UI is at [http://127.0.0.1:8000/api/docs/](http://127.0.0.1:8000/api/docs/) and the OpenAPI schema at `/api/schema/`. Both are public, every `/api/v1/` route needs authentication.
+
+## Admin
+
+[http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/), with the superuser from above. Endpoints are added and edited there, and a new one shows its signing secret once. Events and deliveries are read-only: deliveries are filtered by status, endpoint and event type, searched by event id, show their attempts and can be redelivered.
 
 ## Development
 

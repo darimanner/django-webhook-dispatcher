@@ -3,10 +3,17 @@ import secrets
 import uuid
 
 from django.contrib.postgres.fields import ArrayField
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
 EVENT_TYPE_MAX_LENGTH = 100
+
+
+def check_distinct_event_types(event_types: list[str]) -> None:
+    """Shared by the API and the admin form, which both refuse blank names by themselves."""
+    if len(set(event_types)) < len(event_types):
+        raise ValidationError("Event types must not repeat.")
 
 
 def generate_secret() -> str:
@@ -49,6 +56,8 @@ class Event(models.Model):
                 fields=["idempotency_key"], name="event_idempotency_key_unique"
             ),
         ]
+        # The order of the admin list, for the same reason as delivery_newest_idx.
+        indexes = [models.Index(fields=["-created_at", "-id"], name="event_newest_idx")]
 
     def __str__(self) -> str:
         return f"{self.type} {self.id}"

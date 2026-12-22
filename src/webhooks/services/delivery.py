@@ -1,8 +1,9 @@
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import F, QuerySet
 from django.utils import timezone
 
 from webhooks.models import Delivery, DeliveryAttempt, DeliveryStatus
@@ -99,16 +100,41 @@ def redeliver(delivery_id: UUID) -> Delivery:
         Delivery.DoesNotExist: No delivery has this id.
         DeliveryPending: The delivery has not finished.
     """
-    delivery = Delivery.objects.select_for_update().get(pk=delivery_id)
-    if delivery.status == Delivery.Status.PENDING:
+    reopened = _reopen([delivery_id])
+    delivery = Delivery.objects.get(pk=delivery_id)
+    if not reopened:
         raise DeliveryPending
-    delivery.status = Delivery.Status.PENDING
-    delivery.max_attempts = delivery.attempt_count + 1
-    delivery.next_attempt_at = timezone.now()
-    delivery.completed_at = None
-    delivery.save(update_fields=["status", "max_attempts", "next_attempt_at", "completed_at"])
-    enqueue([delivery.pk])
     return delivery
+
+
+@transaction.atomic
+def redeliver_finished(delivery_ids: Iterable[UUID]) -> int:
+    """Reopen those of the deliveries that have finished, and return how many there were."""
+    return len(_reopen(delivery_ids))
+
+
+def _reopen(delivery_ids: Iterable[UUID]) -> list[UUID]:
+    """Give each finished delivery one more attempt, due now, and queue them together.
+
+    Must run inside a transaction.
+    """
+    finished = (
+        Delivery.objects.filter(pk__in=delivery_ids)
+        .exclude(status=Delivery.Status.PENDING)
+        # The status is checked again after waiting for a lock, so one caller gets the row.
+        .select_for_update()
+        # One locking order, so overlapping bulk calls cannot deadlock.
+        .order_by("pk")
+    )
+    ids = list(finished.values_list("pk", flat=True))
+    Delivery.objects.filter(pk__in=ids).update(
+        status=Delivery.Status.PENDING,
+        max_attempts=F("attempt_count") + 1,
+        next_attempt_at=timezone.now(),
+        completed_at=None,
+    )
+    enqueue(ids)
+    return ids
 
 
 def _finish(delivery: Delivery, status: DeliveryStatus) -> None:

@@ -10,6 +10,7 @@ from webhooks.models import (
     DeliveryAttempt,
     Endpoint,
     Event,
+    check_distinct_event_types,
 )
 
 PAYLOAD_MAX_BYTES = 256 * 1024
@@ -18,7 +19,9 @@ PAYLOAD_MAX_DEPTH = 100
 
 class EndpointSerializer(serializers.ModelSerializer[Endpoint]):
     event_types = serializers.ListField(
-        child=serializers.CharField(max_length=EVENT_TYPE_MAX_LENGTH), allow_empty=False
+        child=serializers.CharField(max_length=EVENT_TYPE_MAX_LENGTH),
+        allow_empty=False,
+        validators=[check_distinct_event_types],
     )
 
     class Meta:

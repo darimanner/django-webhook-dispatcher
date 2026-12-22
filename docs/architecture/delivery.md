@@ -1,12 +1,12 @@
 # Delivery
 
-> Status: partially implemented. The data model, the API, the flow, the request, the signature, the retry schedule, the attempt limit, redelivery, the beat sweep and the SSRF protection exist. The admin and demo mode are planned.
+> Status: partially implemented. The data model, the API, the flow, the request, the signature, the retry schedule, the attempt limit, redelivery, the admin, the beat sweep and the SSRF protection exist. Demo mode is planned.
 
 ## Data model
 
 | Model | Fields |
 |---|---|
-| `Endpoint` | id (UUID), url, description, event_types (non-empty array of exact names), secret, is_active, timestamps |
+| `Endpoint` | id (UUID), url, description, event_types (non-empty array of distinct exact names), secret, is_active, timestamps |
 | `Event` | id (UUID), type, payload (JSON), idempotency_key (unique, nullable), created_at |
 | `Delivery` | id (UUID), event, endpoint, status, attempt_count, max_attempts, next_attempt_at, completed_at, created_at |
 | `DeliveryAttempt` | delivery, number, started_at, duration_ms, response_status, response_body (first 1 KB), error |
@@ -14,7 +14,7 @@
 - `Delivery.status` is `pending`, `succeeded` or `failed`
 - Unique: (event, endpoint) and (delivery, number)
 - `next_attempt_at` is set exactly when the status is `pending`, enforced by a check constraint and covered by a partial index
-- An index on `created_at` and `id` serves the newest-first list of deliveries, so an unfiltered page costs the same however long the log is
+- An index on `created_at` and `id` serves the newest-first lists of deliveries and events, so an unfiltered page costs the same however long the log is
 - `completed_at` is set exactly when the status is not `pending`, also a check constraint
 - Deleting an event removes its deliveries and their attempts
 - Foreign keys to `Endpoint` are `PROTECT`, and the API has no delete for endpoints, only `is_active=false`, so the log survives
@@ -29,7 +29,12 @@ Routes live under `/api/v1/`: token (or session) authentication, JSON only. The 
 
 Input that PostgreSQL cannot store (NUL, a lone surrogate, a number that is not finite) is a 400.
 
-The admin (planned) shows the same delivery log, read-only, with a redeliver action.
+## Admin
+
+- Endpoints can be added and changed, not deleted. The URL and event types are checked as in the API. The secret is on no page: it is shown once, in a message, after adding an endpoint. Messages are kept in the session, so it never travels in a cookie
+- Events and deliveries are read-only, with attempts listed on the delivery page. Deliveries are filtered by status, endpoint and event type, and searched by event id
+- The redeliver action needs the `change_delivery` permission, reopens the finished deliveries of the selection and reports how many were still pending
+- Log lists count at most 10 000 rows, because an exact count reads the whole table. Older rows are reached by a filter or the search, and "select all" stops at the same 10 000
 
 ## Flow
 
@@ -68,7 +73,7 @@ A `POST` with the compact UTF-8 JSON body `{"type", "timestamp", "data"}`, where
 
 ## Signature
 
-[Standard Webhooks](https://www.standardwebhooks.com): headers `webhook-id` (the event id), `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256>` over `{id}.{timestamp}.{body}`. The secret is `whsec_<base64>` and only the create call returns it. It is stored in plain text because signing needs it; the admin does not show it. See [ADR-0005](../adr/0005-standard-webhooks-signature.md).
+[Standard Webhooks](https://www.standardwebhooks.com): headers `webhook-id` (the event id), `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256>` over `{id}.{timestamp}.{body}`. The secret is `whsec_<base64>`, returned by the create call and shown by the admin once after adding an endpoint, nowhere else. It is stored in plain text because signing needs it. See [ADR-0005](../adr/0005-standard-webhooks-signature.md).
 
 ## SSRF protection
 

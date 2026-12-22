@@ -7,20 +7,24 @@ repos:
       - id: end-of-file-fixer
       - id: trailing-whitespace
 
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.1
-    hooks:
-      - id: ruff-check
-        args: [--fix]
-      - id: ruff-format
-
   - repo: https://github.com/astral-sh/uv-pre-commit
     rev: 0.13.4
     hooks:
       - id: uv-lock
 
+  # ruff and mypy come from uv.lock, so editors, agents and CI use one version.
   - repo: local
     hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix --force-exclude
+        language: unsupported
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --force-exclude
+        language: unsupported
+        types_or: [python, pyi]
       - id: mypy
         name: mypy
         entry: uv run --env-file .env.example mypy

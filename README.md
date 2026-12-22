@@ -2,7 +2,7 @@
 
 Outgoing webhook delivery service: accepts events, fans them out to subscribed endpoints and delivers them with retries via Celery.
 
-> Work in progress: only the project foundation is in place.
+> Work in progress: the foundation and the data models are in place, nothing is delivered yet.
 
 ## Stack
 

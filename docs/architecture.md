@@ -1,8 +1,8 @@
 # Architecture
 
-> Status: foundation only
+> Status: foundation and data models
 
-Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin with no webhook models in it, the `GET /health/live` endpoint, a Celery app with no tasks, an empty `webhooks` app, PostgreSQL and Redis in Docker Compose, a Dockerfile, tests and CI. Everything about events and deliveries in these documents is planned.
+Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin with no webhook models in it, the `GET /health/live` endpoint, a Celery app with no tasks, the data model with its database constraints, PostgreSQL and Redis in Docker Compose, a Dockerfile, tests and CI. Everything else about events and deliveries in these documents is planned.
 
 ## Goal
 

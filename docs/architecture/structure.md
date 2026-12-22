@@ -7,8 +7,8 @@
 ```
 src/
   config/     settings, urls (admin, health), celery app
-  webhooks/   the domain app, empty apart from its config
-tests/        health endpoint and app registration
+  webhooks/   the domain app: models and their migrations
+tests/        health endpoint, app registration, model constraints
 ```
 
 ## Planned

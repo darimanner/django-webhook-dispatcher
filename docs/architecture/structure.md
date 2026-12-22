@@ -1,30 +1,24 @@
 # Project structure
 
-> Status: partially implemented. The layout below is mostly planned; the principles apply to all code from now on.
+> Status: implemented. The principles apply to all code.
 
-## Today
+## Layout
 
 ```
 src/
-  config/     settings, urls (admin, health), celery app
-  webhooks/   the domain app, empty apart from its config
-tests/        health endpoint and app registration
-```
-
-## Planned
-
-```
-src/webhooks/
-  models.py
-  api/         serializers, views, urls
-  services/    event ingest, delivery
-  tasks.py     Celery tasks
-  admin.py
-  signing.py   request signature
-  retry.py     backoff schedule
-  targets.py   which URLs may be called
-  sender.py    the outgoing HTTP request
-src/demo/      opt-in demo receiver and seed command
+  config/       settings, urls (admin, health, API, schema and docs), celery app, changes to the admin of users and tokens
+  webhooks/     the domain app
+    models.py
+    api/        serializers, views, urls
+    services/   event ingest, delivery (claim, record), queue (publishing)
+    tasks.py    Celery tasks
+    admin.py
+    signing.py  request signature
+    retry.py    backoff schedule
+    targets.py  which URLs may be called
+    sender.py   the outgoing HTTP request
+  demo/         opt-in demo receiver and seed command
+tests/          health endpoint, app registration, proxy settings, model constraints, ingest, targets, signature, retry delays, sender, delivery, queue, task, API, admin, demo mode, the code shown in the README
 ```
 
 Views and tasks stay thin: they parse input, call a service and shape the result. There is no repository or unit of work layer ([ADR-0001](../adr/0001-services-over-the-django-orm.md)).
@@ -35,13 +29,14 @@ Views and tasks stay thin: they parse input, call a service and shape the result
 api, admin, tasks  ->  services  ->  models
 ```
 
+- Services never import tasks: `services/queue.py` publishes the task by its name
 - `signing`, `retry` and `targets` import no Django models
 - Nothing in `webhooks` imports `demo`
 
 ## Principles
 
 - **One reason to change per module.** SOLID is applied where it pays for itself, not as a checklist.
-- **Network collaborators are passed in.** Code that sends a request receives the object that does it, so tests can replace it.
+- **The HTTP transport is passed in.** `send` accepts the transport that does the request, so tests can replace it. The other network calls, the DNS lookup in `targets.py` and the task publishing, are module-level and tests patch them.
 - **Typed domain exceptions.** Services raise them; only `api` translates them into HTTP responses.
 - **No interface with a single implementation.**
 - **Explicit, short transactions,** with no network call inside one.

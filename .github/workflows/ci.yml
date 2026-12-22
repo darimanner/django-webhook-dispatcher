@@ -33,4 +33,21 @@ jobs:
       - run: make check
       - run: uv run --env-file .env.example python src/manage.py makemigrations --check
       - run: make test
-      - run: docker build .
+
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and start the app profile
+        run: |
+          export SECRET_KEY="$(openssl rand -base64 48)"
+          docker compose --profile app up -d --wait
+          # --wait can pass while a service without a healthcheck crashes right after its start.
+          sleep 10
+          running="$(docker compose --profile app ps --status running --services | sort | xargs)"
+          echo "Running: $running"
+          test "$running" = "beat db redis web worker"
+      - if: failure()
+        run: docker compose --profile app ps -a && docker compose --profile app logs
+      - if: always()
+        run: make down

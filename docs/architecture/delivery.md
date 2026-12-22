@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: planned. None of this is implemented yet.
+> Status: partially implemented. The `Endpoint` and `Event` models exist, everything else is planned.
 
 ## Data model
 

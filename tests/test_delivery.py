@@ -166,8 +166,11 @@ def test_success_finishes_the_delivery(make_delivery: Callable[..., Delivery]) -
     assert attempt.error == ""
 
 
-def test_failure_schedules_the_next_attempt(make_delivery: Callable[..., Delivery]) -> None:
-    claimed = claim(make_delivery().pk)
+@pytest.mark.parametrize(("used", "delay"), [(0, 30), (3, 1920)])
+def test_failure_schedules_the_next_attempt(
+    make_delivery: Callable[..., Delivery], used: int, delay: int
+) -> None:
+    claimed = claim(make_delivery(attempt_count=used).pk)
     assert claimed is not None
     before = timezone.now()
 
@@ -177,7 +180,7 @@ def test_failure_schedules_the_next_attempt(make_delivery: Callable[..., Deliver
     assert stored.status == Delivery.Status.PENDING
     assert stored.completed_at is None
     assert stored.next_attempt_at is not None
-    earliest, latest = timedelta(seconds=30 * 0.8), timedelta(seconds=30 * 1.2)
+    earliest, latest = timedelta(seconds=delay * 0.8), timedelta(seconds=delay * 1.2)
     assert before + earliest <= stored.next_attempt_at <= timezone.now() + latest
     attempt = stored.attempts.get()
     assert attempt.response_status is None

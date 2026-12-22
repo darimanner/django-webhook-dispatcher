@@ -35,6 +35,7 @@ A receiver sees a duplicate when:
 - Deliveries parked on inactive endpoints stay due, so every sweep scans them again; with a very large number of them the sweep gets slower
 - A success reported after the lease was taken over is logged but does not finish the delivery, so the event is sent again
 - Workers compare the lease with their own clocks, which must agree within the 15 s between the hard time limit and the lease
+- Beat's clock must not be 10 s or more behind the workers' clocks. A sweep carries its expiry (10 s) as a time from beat's clock, so every sweep would arrive expired, and retries and recovery would stop with nothing but an INFO line in the worker's log ("Discarding revoked task")
 
 **Neutral:**
 

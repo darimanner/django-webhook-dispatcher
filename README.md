@@ -96,6 +96,8 @@ It builds and starts everything, creates an admin, an API token and three endpoi
 
 The demo receiver accepts requests without authentication and checks only their signature. Never turn demo mode on for an instance with real traffic.
 
+Turning demo mode off does not remove what it created. On the same volume the `demo` superuser, its API token and the three demo endpoints stay valid, also when the service is later started without demo mode. To start clean, delete the volume with `docker compose --profile app down -v`, which erases everything in the database.
+
 <details>
 <summary><b>Demo mode on a server</b></summary>
 
@@ -165,7 +167,7 @@ Swagger UI and the schema are public, every `/api/v1/` route needs authenticatio
 <details>
 <summary><b>The whole service in Docker, without demo mode</b></summary>
 
-The `app` profile of Docker Compose builds the image, applies the migrations and starts the web server, the worker and one beat next to PostgreSQL and Redis:
+The `app` profile of Docker Compose builds the image, applies the migrations and starts the web server, the worker and one beat next to PostgreSQL and Redis. If the demo ran here before, [start clean](#demo) first:
 
 ```bash
 export SECRET_KEY="$(openssl rand -base64 48)"   # keep it: a new one logs everyone out
@@ -221,7 +223,7 @@ make test    # pytest on real PostgreSQL, run make up first
 make audit   # known vulnerabilities in the locked runtime dependencies
 ```
 
-CI runs all three on every pull request, checks that no migration is missing and builds the Docker image. The concurrency tests race two real database connections against each other. See [Testing](docs/architecture/testing.md).
+CI runs all three on every pull request, checks that no migration is missing, builds the Docker image and starts the whole service from it. The concurrency tests race two real database connections against each other. See [Testing](docs/architecture/testing.md).
 
 ## Coding agents
 

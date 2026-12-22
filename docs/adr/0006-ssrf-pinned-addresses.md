@@ -9,7 +9,7 @@ The worker calls URLs that API users choose, from inside our network, and the at
 
 ## Decision
 
-Each attempt validates the URL again, resolves the host once and refuses it if any of its addresses is outside the public internet. An address is public if it is globally routable and not multicast; an IPv6 address must also be inside `2000::/3`, which leaves out the forms that wrap an IPv4 address, such as mapped and NAT64 ones. The request then goes to the checked address itself, IPv4 if there is one, while the `Host` header, SNI and the certificate check keep the original name. Redirects are not followed and proxy variables are ignored. Hosts in `WEBHOOKS_TRUSTED_HOSTS` skip the https and address checks and are called by name.
+Each attempt validates the URL again, resolves the host once and refuses it if any of its addresses is outside the public internet. An address is public if it is globally routable and not multicast; an IPv6 address must also be inside `2000::/3`, which leaves out the forms that wrap an IPv4 address, such as mapped and NAT64 ones. The request then goes to the checked address itself, IPv4 if there is one, while the `Host` header, SNI and the certificate check keep the original name (SNI and the check without a trailing dot, which certificates do not carry). Redirects are not followed and proxy variables are ignored. Hosts in `WEBHOOKS_TRUSTED_HOSTS` skip the https and address checks and are called by name.
 
 ## Consequences
 

@@ -80,7 +80,7 @@ A `POST` with the compact UTF-8 JSON body `{"type", "timestamp", "data"}`, where
 
 - https only, no credentials in the URL, redirects off, proxy environment variables ignored
 - The host is resolved once per attempt and refused if any of its addresses is not globally routable or is multicast. IPv6 must also be inside `2000::/3`, which leaves out the forms that wrap an IPv4 address, such as mapped and NAT64 ones
-- The connection goes to the checked address, IPv4 if there is one, while `Host` and the certificate check keep the name. This closes DNS rebinding ([ADR-0006](../adr/0006-ssrf-pinned-addresses.md))
+- The connection goes to the checked address, IPv4 if there is one, while `Host` and the certificate check keep the name (the check without a trailing dot, which certificates do not carry). This closes DNS rebinding ([ADR-0006](../adr/0006-ssrf-pinned-addresses.md))
 - The full check runs at send time; create and patch only validate the URL shape
 - A refused target is a failed attempt and is retried like any other. The error names the host but not the address
 - `WEBHOOKS_TRUSTED_HOSTS` (empty by default) lists exact hostnames exempt from the https and address checks, for internal and demo receivers

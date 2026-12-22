@@ -86,10 +86,14 @@ LOGGING = {
     "loggers": {"httpx": {"level": "WARNING"}},
 }
 
+# An exact release, not "latest": the docs page shares its origin with the admin.
+SWAGGER_UI_DIST = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0"
 SPECTACULAR_SETTINGS = {
     "TITLE": "django-webhook-dispatcher",
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "SWAGGER_UI_DIST": SWAGGER_UI_DIST,
+    "SWAGGER_UI_FAVICON_HREF": f"{SWAGGER_UI_DIST}/favicon-32x32.png",
 }
 
 # Exact hostnames that may use http and private addresses, for internal and demo receivers.

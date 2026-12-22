@@ -1,8 +1,8 @@
 # Architecture
 
-> Status: foundation only
+> Status: foundation, data model, event ingest, the REST API and delivery without retries
 
-Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin with no webhook models in it, the `GET /health/live` endpoint, a Celery app with no tasks, an empty `webhooks` app, PostgreSQL and Redis in Docker Compose, a Dockerfile, tests and CI. Everything about events and deliveries in these documents is planned.
+Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin with no webhook models in it, the `GET /health/live` endpoint, the data model with its database constraints, the event ingest service (idempotent, fans out to subscribed endpoints), a Celery task that claims a delivery, sends one signed request and logs the attempt, token-authenticated API routes for endpoints, events and the delivery log, an OpenAPI schema with Swagger UI, PostgreSQL and Redis in Docker Compose, a Dockerfile, tests and CI. Everything else about events and deliveries in these documents is planned.
 
 ## Goal
 
@@ -17,9 +17,9 @@ Out of scope:
 - Exactly-once delivery: delivery is at least once, receivers deduplicate by `webhook-id`
 - A hosted demo: demo mode (planned) is for whoever deploys the project
 
-## Planned shape
+## Shape
 
-The API stores an event and one delivery per subscribed endpoint in PostgreSQL. Celery carries only delivery ids: a worker claims the row, sends the request and records the attempt. Celery beat picks up rows that are due, so a lost message delays a delivery and does not lose it.
+The API stores an event and one delivery per subscribed endpoint in PostgreSQL. Celery carries only delivery ids: a worker claims the row, sends the request and records the attempt. Celery beat (planned) picks up rows that are due, so a lost message delays a delivery and does not lose it.
 
 ## Documents
 

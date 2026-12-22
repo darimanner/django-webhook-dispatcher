@@ -1,14 +1,14 @@
 # Project structure
 
-> Status: partially implemented. The layout below is mostly planned; the principles apply to all code from now on.
+> Status: partially implemented. `admin.py`, `retry.py` and `demo` are planned; the principles apply to all code from now on.
 
 ## Today
 
 ```
 src/
-  config/     settings, urls (admin, health), celery app
-  webhooks/   the domain app, empty apart from its config
-tests/        health endpoint and app registration
+  config/     settings, urls (admin, health, API, schema and docs), celery app
+  webhooks/   the domain app: models, their migrations, services/ (ingest, delivery, queue), tasks.py, targets.py, signing.py, sender.py, api/
+tests/        health endpoint, app registration, model constraints, ingest, targets, signature, sender, delivery, queue, task, API
 ```
 
 ## Planned
@@ -17,7 +17,7 @@ tests/        health endpoint and app registration
 src/webhooks/
   models.py
   api/         serializers, views, urls
-  services/    event ingest, delivery
+  services/    event ingest, delivery (claim, record), queue (publishing)
   tasks.py     Celery tasks
   admin.py
   signing.py   request signature
@@ -35,6 +35,7 @@ Views and tasks stay thin: they parse input, call a service and shape the result
 api, admin, tasks  ->  services  ->  models
 ```
 
+- Services never import tasks: `services/queue.py` publishes the task by its name
 - `signing`, `retry` and `targets` import no Django models
 - Nothing in `webhooks` imports `demo`
 

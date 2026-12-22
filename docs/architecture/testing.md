@@ -5,12 +5,14 @@
 ## Today
 
 - pytest with pytest-django, against PostgreSQL: `make up`, then `make test`, which takes its settings from `.env.example`
-- Tests cover the health endpoint (answers without a database query) and app registration
-- `make check` runs ruff, `mypy --strict` and the uv lock check
+- Tests cover the health endpoint (answers without a database query), app registration, the model constraints, event ingest, the URL shape check, the signature, the outgoing request, the claim and the attempt log, the task, publishing with a broken broker, and the API, including input PostgreSQL cannot store
+- Outgoing HTTP is faked at the httpx transport, except where the network itself is tested: that uses a local server
+- No test needs Redis: the `published` fixture in `tests/conftest.py` keeps task messages in a list
+- The race of two requests with one idempotency key runs on two real database connections that meet just before the insert
+- The claim races run on two real connections too: one stops inside its transaction, with the row locked, while the other tries the same row, another delivery of the same endpoint, or a late result
+- `make check` runs ruff, `mypy --strict`, the uv lock check and OpenAPI schema validation that fails on warnings
 - CI runs the dependency audit (`make audit`), `make check`, a check that no migration is missing, `make test` against a PostgreSQL service and a Docker image build
 
 ## Planned
 
 - PostgreSQL stays the only test database: the design depends on `SKIP LOCKED`, array fields and a partial index
-- Outgoing HTTP is faked at the httpx transport
-- Concurrency of the claim is tested with two real database connections

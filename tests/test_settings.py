@@ -3,6 +3,8 @@ import subprocess
 from collections.abc import Callable
 from typing import Any
 
+import pytest
+
 PRINT_PROXY_SETTINGS = """
 import json
 from django.conf import settings as s
@@ -40,3 +42,12 @@ def test_proxy_settings_are_switched_on_by_the_environment(run_django: Run) -> N
         True,
         ["HTTP_X_FORWARDED_PROTO", "https"],
     ]
+
+
+@pytest.mark.parametrize("name", ["ALLOWED_HOSTS", "WEBHOOKS_TRUSTED_HOSTS"])
+def test_host_lists_ignore_spaces_around_commas(run_django: Run, name: str) -> None:
+    code = f"from django.conf import settings; print(settings.{name})"
+
+    result = run_django(code, **{name: " web , internal ,"})
+
+    assert result.stdout.strip() == "['web', 'internal']"

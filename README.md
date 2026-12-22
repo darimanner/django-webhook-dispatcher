@@ -71,7 +71,7 @@ curl -i http://127.0.0.1:8000/api/v1/events/ \
   -d '{"type": "order.created", "payload": {"order": 1001}}'
 ```
 
-The first call answers 201, the same call again 200 with the same event, and another body under that key 409. Endpoints that receive events are managed at `/api/v1/endpoints/`; the signing secret is in the create response and nowhere else. `/api/v1/deliveries/` shows what was sent or is queued for whom, filtered by `status`, `endpoint` and `event`, and `/api/v1/deliveries/<id>/` adds the attempts. `POST /api/v1/deliveries/<id>/redeliver/` sends a finished delivery once more.
+The first call answers 201, the same call again 200 with the same event, and another body under that key 409. Event type names use only `A-Z a-z 0-9 _ . -`. Endpoints that receive events are managed at `/api/v1/endpoints/`; the signing secret is in the create response and nowhere else. `/api/v1/deliveries/` shows what was sent or is queued for whom, filtered by `status`, `endpoint` and `event`, and `/api/v1/deliveries/<id>/` adds the attempts. `POST /api/v1/deliveries/<id>/redeliver/` sends a finished delivery once more.
 
 Swagger UI is at [http://127.0.0.1:8000/api/docs/](http://127.0.0.1:8000/api/docs/) and the OpenAPI schema at `/api/schema/`. Both are public, every `/api/v1/` route needs authentication.
 

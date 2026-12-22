@@ -90,6 +90,66 @@ def test_secret_is_shown_once_after_creating_an_endpoint(admin_client: Client) -
         assert endpoint.secret not in reply.content.decode()
 
 
+@pytest.fixture
+def viewer_client(client: Client, db: None) -> Client:
+    user = User.objects.create_user("viewer", is_staff=True)
+    user.user_permissions.set(Permission.objects.filter(codename__startswith="view_"))
+    client.force_login(user)
+    return client
+
+
+@pytest.mark.parametrize(
+    ("model", "lookup"),
+    [
+        ("endpoint", "secret"),
+        ("endpoint", "secret__exact"),
+        ("endpoint", "secret__startswith"),
+        ("endpoint", "secret__gt"),
+        ("endpoint", "secret__regex"),
+        ("endpoint", "deliveries__endpoint__secret__startswith"),
+        ("delivery", "endpoint__secret__startswith"),
+        ("delivery", "endpoint_id__secret__startswith"),
+        ("delivery", "event__deliveries__endpoint__secret__startswith"),
+        ("delivery", "attempts__delivery__endpoint__secret__startswith"),
+        ("event", "deliveries__endpoint__secret__startswith"),
+        ("event", "deliveries__attempts__delivery__endpoint__secret__startswith"),
+    ],
+)
+def test_secret_cannot_be_probed_through_a_list_url(
+    viewer_client: Client, make_delivery: Callable[..., Delivery], model: str, lookup: str
+) -> None:
+    make_delivery()
+
+    # An accepted lookup answers by which rows are listed, one guessed character at a time.
+    response = viewer_client.get(url(model, "changelist"), {lookup: "whsec_"})
+
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("model", ["endpoint", "delivery", "event"])
+def test_no_list_ordering_uses_or_shows_the_secret(
+    viewer_client: Client, make_delivery: Callable[..., Delivery], model: str
+) -> None:
+    secret = make_delivery().endpoint.secret
+
+    for column in range(8):
+        for order in (f"{column}", f"-{column}"):
+            response = viewer_client.get(url(model, "changelist"), {"o": order})
+            assert response.status_code == 200
+            assert "secret" not in str(response.context["cl"].queryset.query.order_by)
+            assert secret not in response.content.decode()
+
+
+def test_endpoint_list_still_accepts_other_lookups(
+    viewer_client: Client, make_endpoint: Callable[..., Endpoint]
+) -> None:
+    active = make_endpoint(url="https://one.example/hook")
+    make_endpoint(url="https://two.example/hook", is_active=False)
+
+    assert listed(viewer_client, "endpoint", is_active__exact="1") == {active.pk}
+    assert listed(viewer_client, "endpoint", url__startswith="https://one") == {active.pk}
+
+
 def test_endpoint_can_be_changed_without_showing_or_replacing_the_secret(
     admin_client: Client, make_endpoint: Callable[..., Endpoint]
 ) -> None:
@@ -113,6 +173,8 @@ def test_endpoint_can_be_changed_without_showing_or_replacing_the_secret(
         ("event_types", "order.created,,order.paid", "Item 2 in the array did not validate"),
         ("event_types", "order.created, order.created", "Event types must not repeat."),
         ("event_types", "x" * 101, "Item 1 in the array did not validate"),
+        ("event_types", "order created", "may use only"),
+        ("event_types", "order.paid, order.*", "may use only"),
     ],
 )
 def test_endpoint_form_refuses_what_the_api_refuses(
@@ -125,6 +187,10 @@ def test_endpoint_form_refuses_what_the_api_refuses(
     assert list(errors) == [field]
     assert message in errors[field][0]
     assert not Endpoint.objects.exists()
+
+
+def test_the_delivery_list_is_named_in_plural(admin_client: Client) -> None:
+    assert "Deliveries" in admin_client.get(reverse("admin:index")).content.decode()
 
 
 def test_endpoints_cannot_be_deleted(

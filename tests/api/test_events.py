@@ -82,6 +82,15 @@ def test_events_have_no_list_update_or_delete(
     assert api.delete(url).status_code == 405
 
 
+def test_every_allowed_character_works_in_a_type_name(api: APIClient) -> None:
+    name = "Order.created_v2-EU"
+    endpoint = {"url": "https://example.com/hook", "event_types": [name]}
+    assert api.post("/api/v1/endpoints/", endpoint, format="json").status_code == 201
+
+    assert post(api, {"type": name, "payload": {}}).status_code == 201
+    assert Delivery.objects.count() == 1
+
+
 def test_repeated_key_returns_200_and_other_content_409(api: APIClient) -> None:
     first = post(api, NEW_EVENT, **{"Idempotency-Key": "order-1"})
     repeat = post(api, NEW_EVENT, **{"Idempotency-Key": "order-1"})
@@ -135,6 +144,9 @@ def test_payload_limit_counts_compact_utf8_bytes(
         {"type": "x" * 101, "payload": {}},
         {"type": "a\x00b", "payload": {}},
         {"type": "a\ud800b", "payload": {}},
+        {"type": "order created", "payload": {}},
+        {"type": "order.*", "payload": {}},
+        {"type": "\u00f6rder.created", "payload": {}},
         {"type": "order.created", "payload": {"a": "x\x00y"}},
         {"type": "order.created", "payload": {"x\x00y": 1}},
         {"type": "order.created", "payload": {"a": [{"b": "\x00"}]}},

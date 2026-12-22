@@ -65,7 +65,8 @@ def send(delivery: Delivery, *, transport: httpx.BaseTransport | None = None) ->
             # The encoded name, so that what is checked is exactly what httpx would have called.
             host = url.raw_host.decode()
             headers["host"] = url.netloc.decode()
-            extensions["sni_hostname"] = host
+            # Certificates name a host without the trailing dot of its absolute form.
+            extensions["sni_hostname"] = host.rstrip(".")
             # Connecting by name would look it up again, and DNS could answer differently.
             url = url.copy_with(host=resolve(host, url.port or 443))
         with (

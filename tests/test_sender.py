@@ -1,0 +1,225 @@
+import gzip
+import json
+import logging
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
+
+import httpx
+import pytest
+from django.utils import timezone
+
+from webhooks.models import Delivery, Endpoint, Event
+from webhooks.sender import ERROR_LIMIT, RESPONSE_BODY_LIMIT, send
+from webhooks.signing import sign
+
+
+def answer(status: int = 200, body: bytes = b"", **headers: str) -> httpx.MockTransport:
+    # An iterator, because httpx reads and decodes a bytes body before the client sees it.
+    return httpx.MockTransport(
+        lambda request: httpx.Response(status, content=iter([body]), headers=headers)
+    )
+
+
+def test_request_is_signed_over_the_exact_bytes_sent(
+    make_delivery: Callable[..., Delivery], make_event: Callable[..., Event]
+) -> None:
+    payload = {"name": "Żółć 🚚"}
+    delivery = make_delivery(event=make_event(payload=payload))
+    requests: list[httpx.Request] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(204, content=iter([]))
+
+    before = timezone.now()
+    result = send(delivery, transport=httpx.MockTransport(receive))
+
+    [request] = requests
+    event = delivery.event
+    assert request.method == "POST"
+    assert request.url == delivery.endpoint.url
+    assert request.headers["content-type"] == "application/json"
+    assert json.loads(request.content) == {
+        "type": event.type,
+        "timestamp": event.created_at.isoformat(),
+        "data": payload,
+    }
+    assert request.headers["webhook-id"] == str(event.pk)
+    timestamp = int(request.headers["webhook-timestamp"])
+    assert timestamp == int(result.started_at.timestamp())
+    assert before <= result.started_at <= timezone.now()
+    assert request.headers["webhook-signature"] == sign(
+        delivery.endpoint.secret, str(event.pk), timestamp, request.content
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "ok"), [(200, True), (204, True), (302, False), (404, False), (500, False)]
+)
+def test_only_2xx_is_a_success(
+    make_delivery: Callable[..., Delivery], status: int, ok: bool
+) -> None:
+    result = send(make_delivery(), transport=answer(status, b"hello"))
+
+    assert result.ok is ok
+    assert result.response_status == status
+    assert result.response_body == "hello"
+    assert result.error == ""
+
+
+@pytest.mark.parametrize("location", ["https://other.example/hook", "https://bad:port/"])
+def test_redirect_is_never_followed(make_delivery: Callable[..., Delivery], location: str) -> None:
+    hosts: list[str] = []
+
+    def redirect(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(302, content=iter([]), headers={"location": location})
+
+    result = send(make_delivery(), transport=httpx.MockTransport(redirect))
+
+    assert not result.ok
+    assert hosts == ["example.com"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectTimeout("too slow"),
+        httpx.ReadTimeout("too slow"),
+        httpx.ConnectError("certificate verify failed"),
+        httpx.RemoteProtocolError("not http"),
+        httpx.InvalidURL("bad host"),
+    ],
+)
+def test_delivery_failure_is_a_result(
+    make_delivery: Callable[..., Delivery], error: Exception
+) -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    result = send(make_delivery(), transport=httpx.MockTransport(fail))
+
+    assert not result.ok
+    assert result.response_status is None
+    assert result.response_body == ""
+    assert result.error == f"{type(error).__name__}: {error}"
+
+
+def test_error_text_is_bounded(make_delivery: Callable[..., Delivery]) -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise httpx.RemoteProtocolError("illegal header line: " + "x" * 70_000)
+
+    result = send(make_delivery(), transport=httpx.MockTransport(fail))
+
+    assert len(result.error) == ERROR_LIMIT
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com:99999/hook",
+        "ftp://example.com/hook",
+        # The resolver refuses this label with a UnicodeError, not an OSError.
+        f"https://{'a' * 64}.example.com/hook",
+    ],
+)
+def test_unusable_url_is_a_result(
+    make_delivery: Callable[..., Delivery], make_endpoint: Callable[..., Endpoint], url: str
+) -> None:
+    result = send(make_delivery(endpoint=make_endpoint(url=url)))
+
+    assert result.response_status is None
+    assert result.error
+
+
+def test_programming_error_is_not_hidden(make_delivery: Callable[..., Delivery]) -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise TypeError("bug")
+
+    with pytest.raises(TypeError):
+        send(make_delivery(), transport=httpx.MockTransport(fail))
+
+
+def test_reading_stops_at_the_limit(make_delivery: Callable[..., Delivery]) -> None:
+    chunks_read = 0
+
+    def body() -> Iterator[bytes]:
+        nonlocal chunks_read
+        for _ in range(10):
+            chunks_read += 1
+            yield b"x" * 512
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=body()))
+    result = send(make_delivery(), transport=transport)
+
+    assert result.ok
+    assert result.response_body == "x" * RESPONSE_BODY_LIMIT
+    assert chunks_read == 2
+
+
+def test_body_that_breaks_off_keeps_the_status(make_delivery: Callable[..., Delivery]) -> None:
+    def body() -> Iterator[bytes]:
+        yield b"partial"
+        raise httpx.ReadError("reset")
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=body()))
+    result = send(make_delivery(), transport=transport)
+
+    assert result.ok
+    assert result.response_status == 200
+    assert result.error == "ReadError: reset"
+
+
+def test_binary_body_is_stored_without_nul(make_delivery: Callable[..., Delivery]) -> None:
+    result = send(make_delivery(), transport=answer(200, b"\xff\x00ok"))
+
+    assert "\x00" not in result.response_body
+    assert result.response_body.endswith("ok")
+
+
+def test_compressed_body_is_not_expanded(make_delivery: Callable[..., Delivery]) -> None:
+    bomb = gzip.compress(b"x" * 1_000_000)
+    encodings: list[str] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        encodings.append(request.headers["accept-encoding"])
+        return httpx.Response(200, content=iter([bomb]), headers={"content-encoding": "gzip"})
+
+    result = send(make_delivery(), transport=httpx.MockTransport(receive))
+
+    assert encodings == ["identity"]
+    assert "xxx" not in result.response_body
+
+
+def test_proxy_environment_is_ignored_and_the_url_is_not_logged(
+    make_delivery: Callable[..., Delivery],
+    make_endpoint: Callable[..., Endpoint],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Receiver(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["content-length"]))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"direct")
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    caplog.set_level(logging.DEBUG)
+    with HTTPServer(("127.0.0.1", 0), Receiver) as server:
+        thread = Thread(target=server.handle_request)
+        thread.start()
+        url = f"http://127.0.0.1:{server.server_port}/hook?token=hunter2"
+        endpoint = make_endpoint(url=url)
+        result = send(make_delivery(endpoint=endpoint))
+        thread.join(timeout=10)
+
+    assert result.response_body == "direct"
+    assert "hunter2" not in caplog.text
+    assert endpoint.secret not in caplog.text

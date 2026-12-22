@@ -1,0 +1,87 @@
+"""The outgoing HTTP request of one delivery attempt."""
+
+import json
+import time
+from dataclasses import dataclass
+from datetime import datetime
+
+import httpx
+from django.utils import timezone
+
+from webhooks.models import Delivery
+from webhooks.signing import sign
+
+REQUEST_TIMEOUT = 10.0  # seconds, for each connect, write and read
+RESPONSE_BODY_LIMIT = 1024
+ERROR_LIMIT = 1024
+
+
+@dataclass(frozen=True, kw_only=True)
+class SendResult:
+    started_at: datetime
+    duration_ms: int
+    response_status: int | None = None
+    response_body: str = ""
+    error: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return self.response_status is not None and 200 <= self.response_status < 300
+
+
+def send(delivery: Delivery, *, transport: httpx.BaseTransport | None = None) -> SendResult:
+    """Post the event once. A delivery failure is a result, not an exception."""
+    event = delivery.event
+    endpoint = delivery.endpoint
+    # Serialized once: the signature must cover exactly the bytes that are sent.
+    body = json.dumps(
+        {"type": event.type, "timestamp": event.created_at.isoformat(), "data": event.payload},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode()
+    message_id = str(event.pk)
+    started_at = timezone.now()
+    timestamp = int(started_at.timestamp())
+    headers = {
+        "content-type": "application/json",
+        "user-agent": "django-webhook-dispatcher",
+        "accept-encoding": "identity",
+        "webhook-id": message_id,
+        "webhook-timestamp": str(timestamp),
+        "webhook-signature": sign(endpoint.secret, message_id, timestamp, body),
+    }
+
+    status: int | None = None
+    prefix = bytearray()
+    error = ""
+    started = time.monotonic()
+    try:
+        with (
+            httpx.Client(
+                transport=transport,
+                timeout=REQUEST_TIMEOUT,
+                trust_env=False,
+                follow_redirects=False,
+            ) as client,
+            client.stream("POST", endpoint.url, content=body, headers=headers) as response,
+        ):
+            status = response.status_code
+            # Raw: a small compressed body could expand to gigabytes.
+            for chunk in response.iter_raw():
+                prefix += chunk
+                if len(prefix) >= RESPONSE_BODY_LIMIT:
+                    break
+    # UnicodeError: the resolver raises it for a host label that is empty or too long.
+    except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
+        # Bounded, because a protocol error quotes the receiver's invalid line in full.
+        error = f"{type(exc).__name__}: {exc}"[:ERROR_LIMIT]
+
+    text = prefix[:RESPONSE_BODY_LIMIT].decode(errors="replace")
+    return SendResult(
+        started_at=started_at,
+        duration_ms=round((time.monotonic() - started) * 1000),
+        response_status=status,
+        # PostgreSQL text cannot hold NUL.
+        response_body=text.replace("\x00", "\ufffd"),
+        error=error,
+    )

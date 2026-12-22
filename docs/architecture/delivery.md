@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model, the API (without `redeliver`), flow step 1, the signature function and the URL shape check exist, everything else is planned.
+> Status: partially implemented. The data model, the API (without `redeliver`), flow step 1, the signed request itself and the URL shape check exist, everything else is planned.
 
 ## Data model
 
@@ -47,6 +47,15 @@ Beat sweeps due rows every 10 s, in batches. Duplicate task messages are harmles
 - 8 attempts. The delay after attempt `n` is `min(30 s * 4^(n-1), 12 h)` with 20% jitter either way, about 23 hours in total
 - Deliveries to an inactive endpoint wait, and resume when it is reactivated
 - Manual redelivery of a finished delivery grants one more attempt and keeps the same `webhook-id`
+
+## Request
+
+A `POST` with the compact UTF-8 JSON body `{"type", "timestamp", "data"}`, where `timestamp` is when the event was created and `data` is its payload.
+
+- Connect, write and each read may take 10 s; the task's soft time limit bounds the whole attempt
+- Only the first 1 KB of the response is read, without decompression, then the connection is closed. The status line decides the outcome, even if the body breaks off
+- Connect, TLS, timeout, protocol and URL errors fail the attempt, and `error` says why
+- Logs never contain the secret or a full target URL, whose query string may hold a token
 
 ## Signature
 

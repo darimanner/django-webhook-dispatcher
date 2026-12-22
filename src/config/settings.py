@@ -79,6 +79,13 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    # At INFO httpx logs every full URL, and a query string can hold a receiver's token.
+    "loggers": {"httpx": {"level": "WARNING"}},
+}
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "django-webhook-dispatcher",
     "VERSION": "0.1.0",

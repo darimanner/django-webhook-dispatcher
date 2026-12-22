@@ -7,7 +7,7 @@
 ```
 src/
   config/     settings, urls (admin, health), celery app
-  webhooks/   the domain app: Endpoint and Event models
+  webhooks/   the domain app: models and their migrations
 tests/        health endpoint, app registration, model constraints
 ```
 

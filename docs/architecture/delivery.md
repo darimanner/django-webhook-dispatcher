@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The `Endpoint` and `Event` models exist, everything else is planned.
+> Status: partially implemented. The data model exists, everything else is planned.
 
 ## Data model
 
@@ -14,6 +14,8 @@
 - `Delivery.status` is `pending`, `succeeded` or `failed`
 - Unique: (event, endpoint) and (delivery, number)
 - `next_attempt_at` is set exactly when the status is `pending`, enforced by a check constraint and covered by a partial index
+- `completed_at` is set exactly when the status is not `pending`, also a check constraint
+- Deleting an event removes its deliveries and their attempts
 - Foreign keys to `Endpoint` are `PROTECT`, and the API has no delete for endpoints, only `is_active=false`, so the log survives
 
 ## API

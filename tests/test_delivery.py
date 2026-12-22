@@ -1,6 +1,6 @@
 import threading
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import timedelta
@@ -13,7 +13,9 @@ from django.utils import timezone
 
 from webhooks.models import Delivery, Endpoint
 from webhooks.sender import SendResult
-from webhooks.services.delivery import LEASE, claim, record
+from webhooks.services import delivery as delivery_service
+from webhooks.services.delivery import LEASE, DeliveryPending, claim, record, redeliver
+from webhooks.services.queue import enqueue
 
 
 def result(status: int | None = 200, **kwargs: Any) -> SendResult:
@@ -278,3 +280,135 @@ def test_late_record_waits_for_a_claim_in_progress(make_delivery: Callable[..., 
     assert stored.status == Delivery.Status.PENDING
     assert stored.attempt_count == 2
     assert stored.attempts.get().number == 1
+
+
+def finished(status: str = "failed", attempt_count: int = 8) -> dict[str, Any]:
+    return {
+        "status": status,
+        "attempt_count": attempt_count,
+        "next_attempt_at": None,
+        "completed_at": timezone.now(),
+    }
+
+
+@pytest.mark.parametrize(
+    ("status", "used", "is_active"),
+    [("succeeded", 1, True), ("failed", 8, True), ("failed", 8, False)],
+    ids=["succeeded", "failed", "inactive endpoint"],
+)
+def test_redelivery_grants_a_finished_delivery_one_more_attempt(
+    make_delivery: Callable[..., Delivery],
+    make_endpoint: Callable[..., Endpoint],
+    django_capture_on_commit_callbacks: Any,
+    published: list[tuple[str, list[str]]],
+    status: str,
+    used: int,
+    is_active: bool,
+) -> None:
+    endpoint = make_endpoint(is_active=is_active)
+    pk = make_delivery(endpoint=endpoint, **finished(status, used)).pk
+    before = timezone.now()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        returned = redeliver(pk)
+        assert published == []
+
+    stored = Delivery.objects.get()
+    assert stored.status == returned.status == Delivery.Status.PENDING
+    assert stored.attempt_count == used
+    assert stored.max_attempts == returned.max_attempts == used + 1
+    assert stored.completed_at is None
+    assert stored.next_attempt_at is not None
+    assert before <= stored.next_attempt_at <= timezone.now()
+    assert published == [("webhooks.deliver", [str(pk)])]
+
+
+def test_pending_delivery_is_not_redelivered(
+    make_delivery: Callable[..., Delivery],
+    django_capture_on_commit_callbacks: Any,
+    published: list[tuple[str, list[str]]],
+) -> None:
+    pk = make_delivery().pk
+    before = Delivery.objects.values().get()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        with pytest.raises(DeliveryPending):
+            redeliver(pk)
+
+    assert Delivery.objects.values().get() == before
+    assert published == []
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [(500, Delivery.Status.PENDING), (200, Delivery.Status.SUCCEEDED)],
+    ids=["failure is only logged", "success counts"],
+)
+def test_report_of_a_stalled_worker_after_a_redelivery(
+    make_delivery: Callable[..., Delivery], status: int, outcome: str
+) -> None:
+    delivery = make_delivery(attempt_count=7)
+    stalled = claim(delivery.pk)
+    assert stalled is not None
+    expire_lease(delivery)
+    claim(delivery.pk)  # no attempts left, so this fails the row
+    due_at = redeliver(delivery.pk).next_attempt_at
+
+    record(stalled, result(status))
+
+    stored = Delivery.objects.get()
+    assert stored.status == outcome
+    assert stored.max_attempts == 9
+    # A failure must leave the redelivery due, not push it back by the retry delay.
+    assert stored.next_attempt_at == (due_at if outcome == Delivery.Status.PENDING else None)
+    assert stored.attempts.get().number == 8
+
+
+@pytest.mark.django_db
+def test_redelivery_of_an_unknown_delivery_raises() -> None:
+    with pytest.raises(Delivery.DoesNotExist):
+        redeliver(uuid.uuid4())
+
+
+@contextmanager
+def enqueue_held_open(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
+    """Stop the first caller of enqueue, inside its transaction, until the block ends.
+
+    Yields the event that is set once that caller has stopped.
+    """
+    stopped, release = threading.Event(), threading.Event()
+
+    def pause_first_call(delivery_ids: Iterable[uuid.UUID]) -> None:
+        if not stopped.is_set():
+            stopped.set()
+            release.wait(timeout=20)
+        enqueue(delivery_ids)
+
+    monkeypatch.setattr(delivery_service, "enqueue", pause_first_call)
+    try:
+        yield stopped
+    finally:
+        release.set()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_simultaneous_redeliveries_grant_one_attempt(
+    make_delivery: Callable[..., Delivery],
+    monkeypatch: pytest.MonkeyPatch,
+    published: list[tuple[str, list[str]]],
+) -> None:
+    pk = make_delivery(**finished()).pk
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with enqueue_held_open(monkeypatch) as stopped:
+            first = in_thread(pool, lambda: redeliver(pk))
+            assert stopped.wait(timeout=10)
+            second = in_thread(pool, lambda: redeliver(pk))
+            with pytest.raises(TimeoutError):
+                second.result(timeout=0.5)
+        first.result(timeout=10)
+        with pytest.raises(DeliveryPending):
+            second.result(timeout=10)
+
+    assert Delivery.objects.get().max_attempts == 9
+    assert published == [("webhooks.deliver", [str(pk)])]

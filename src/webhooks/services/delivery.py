@@ -8,9 +8,14 @@ from django.utils import timezone
 from webhooks.models import Delivery, DeliveryAttempt, DeliveryStatus
 from webhooks.retry import next_delay
 from webhooks.sender import SendResult
+from webhooks.services.queue import enqueue
 
 # How long a worker owns a claimed delivery. Must outlast the task's soft time limit.
 LEASE = timedelta(seconds=60)
+
+
+class DeliveryPending(Exception):
+    """The delivery has not finished, so it is still going to be sent."""
 
 
 def _due(now: datetime) -> QuerySet[Delivery]:
@@ -59,7 +64,8 @@ def claim(delivery_id: UUID) -> Delivery | None:
 def record(delivery: Delivery, result: SendResult) -> None:
     """Log the attempt of a claimed delivery, then finish the delivery or schedule a retry.
 
-    If the delivery was claimed again in the meantime, only the attempt is logged.
+    If the delivery was claimed again in the meantime, only the attempt is logged. So is a
+    failure reported after the row was settled or redelivered.
     """
     current = Delivery.objects.select_for_update().get(pk=delivery.pk)
     DeliveryAttempt.objects.create(
@@ -75,11 +81,34 @@ def record(delivery: Delivery, result: SendResult) -> None:
         return
     if result.ok:
         _finish(current, Delivery.Status.SUCCEEDED)
+    elif current.next_attempt_at != delivery.next_attempt_at:
+        # The lease is gone, so this old failure must not count against a redelivery.
+        return
     elif current.attempt_count >= current.max_attempts:
         _finish(current, Delivery.Status.FAILED)
     else:
         current.next_attempt_at = timezone.now() + next_delay(current.attempt_count)
         current.save(update_fields=["next_attempt_at"])
+
+
+@transaction.atomic
+def redeliver(delivery_id: UUID) -> Delivery:
+    """Reopen a finished delivery for one more attempt, due now, and queue it.
+
+    Raises:
+        Delivery.DoesNotExist: No delivery has this id.
+        DeliveryPending: The delivery has not finished.
+    """
+    delivery = Delivery.objects.select_for_update().get(pk=delivery_id)
+    if delivery.status == Delivery.Status.PENDING:
+        raise DeliveryPending
+    delivery.status = Delivery.Status.PENDING
+    delivery.max_attempts = delivery.attempt_count + 1
+    delivery.next_attempt_at = timezone.now()
+    delivery.completed_at = None
+    delivery.save(update_fields=["status", "max_attempts", "next_attempt_at", "completed_at"])
+    enqueue([delivery.pk])
+    return delivery
 
 
 def _finish(delivery: Delivery, status: DeliveryStatus) -> None:

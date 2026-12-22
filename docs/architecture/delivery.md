@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model, the API (without `redeliver`), the flow, the request, the signature, the retry schedule, the attempt limit, the beat sweep and the SSRF protection exist. The admin and demo mode are planned.
+> Status: partially implemented. The data model, the API, the flow, the request, the signature, the retry schedule, the attempt limit, redelivery, the beat sweep and the SSRF protection exist. The admin and demo mode are planned.
 
 ## Data model
 
@@ -25,7 +25,7 @@ Routes live under `/api/v1/`: token (or session) authentication, JSON only. The 
 
 - `endpoints/`: list (cursor pagination, newest first), create, retrieve, patch. A patch writes only the fields it was sent, so it cannot undo a concurrent switch-off
 - `events/`: create, retrieve. The body is `{"type": ..., "payload": {...}}`. With an `Idempotency-Key` header (1 to 255 characters), the same key and content returns the existing event (200) and different content returns 409. A payload is at most 256 KB as compact UTF-8 JSON and 100 levels deep
-- `deliveries/`: list (cursor pagination, newest first, filtered by status, endpoint, event), retrieve with attempts, `redeliver` (planned, 409 while pending)
+- `deliveries/`: list (cursor pagination, newest first, filtered by status, endpoint, event), retrieve with attempts, `redeliver` (`POST`, 202 with the reopened delivery, 409 while it is pending)
 
 Input that PostgreSQL cannot store (NUL, a lone surrogate, a number that is not finite) is a 400.
 
@@ -37,7 +37,7 @@ The admin (planned) shows the same delivery log, read-only, with a redeliver act
 2. `on_commit(robust=True)` publishes one task per delivery. If the broker is down the request still succeeds, at most about 2 s later: publishing is not retried, and after the first failure the remaining deliveries are left to the sweep.
 3. The worker claims the row with `SELECT ... FOR UPDATE SKIP LOCKED`, only if it is pending, due and its endpoint is active. It increments `attempt_count`, moves `next_attempt_at` one lease (60 s) ahead and commits.
 4. It sends the request outside any transaction. The task's soft time limit (30 s) is shorter than the lease; hitting it before the receiver answered is a failed attempt. What the soft limit cannot interrupt, such as a DNS lookup that hangs, ends at the hard limit (45 s): the worker process is killed, nothing is logged and the lease takes over as after a crash.
-5. It always logs the attempt, but changes the delivery only if `attempt_count` still equals the claimed number, so a late worker cannot overwrite a newer outcome.
+5. It always logs the attempt, but changes the delivery only if `attempt_count` still equals the claimed number, so a late worker cannot overwrite a newer outcome. A failure also needs the claimed lease to be in place (`next_attempt_at` unchanged): reported after the row was settled or redelivered, it is only logged. A success counts either way.
 6. A crashed worker needs no special status: the lease runs out and the row is due again. If the crash took the last attempt, the next claim marks the row `failed` and sends nothing; if that worker was only slow and still reports a success, the row becomes `succeeded` after all. A crashed attempt is counted but not logged, so the log can hold fewer attempts than `attempt_count`.
 
 Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md), and [ADR-0004](../adr/0004-leased-claims-at-least-once.md) for when a receiver gets an event twice.
@@ -55,7 +55,7 @@ Every 10 s beat queues a sweep. It runs on the worker and queues up to 500 due d
 - 2xx is success. Everything else fails the attempt, 3xx and 4xx included
 - 8 attempts. The delay after attempt `n` is `min(30 s * 4^(n-1), 12 h)` with 20% jitter either way, about 23 hours in total. `WEBHOOKS_RETRY_BASE_SECONDS` changes the 30 s
 - Deliveries to an inactive endpoint wait, and resume when it is reactivated
-- Manual redelivery of a finished delivery grants one more attempt and keeps the same `webhook-id`
+- Manual redelivery of a finished delivery makes it pending and due at once, grants one more attempt and keeps the same `webhook-id`. With an inactive endpoint it waits like any other pending delivery
 
 ## Request
 

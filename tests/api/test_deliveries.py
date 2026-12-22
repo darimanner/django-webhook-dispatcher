@@ -19,6 +19,10 @@ def detail_url(pk: object) -> str:
     return f"{LIST_URL}{pk}/"
 
 
+def redeliver_url(pk: object) -> str:
+    return f"{detail_url(pk)}redeliver/"
+
+
 def ids(response: Any) -> set[str]:
     assert response.status_code == 200
     return {item["id"] for item in response.data["results"]}
@@ -140,3 +144,44 @@ def test_the_delivery_log_is_read_only(
     url = LIST_URL if method == "post" else detail_url(make_delivery().pk)
 
     assert getattr(api, method)(url).status_code == 405
+
+
+def test_redeliver_answers_202_and_queues_the_delivery(
+    api: APIClient,
+    make_delivery: Callable[..., Delivery],
+    django_capture_on_commit_callbacks: Any,
+    published: list[tuple[str, list[str]]],
+) -> None:
+    pk = make_delivery(
+        status=Delivery.Status.FAILED,
+        attempt_count=8,
+        next_attempt_at=None,
+        completed_at=timezone.now(),
+    ).pk
+
+    with django_capture_on_commit_callbacks(execute=True):
+        response = api.post(redeliver_url(pk))
+
+    assert response.status_code == 202
+    assert response.data["id"] == str(pk)
+    assert response.data["status"] == "pending"
+    assert response.data["max_attempts"] == 9
+    assert published == [("webhooks.deliver", [str(pk)])]
+
+
+def test_redeliver_answers_409_while_pending(
+    api: APIClient, make_delivery: Callable[..., Delivery]
+) -> None:
+    response = api.post(redeliver_url(make_delivery().pk))
+
+    assert response.status_code == 409
+    assert response.data["detail"] == "The delivery is still pending."
+
+
+@pytest.mark.parametrize("pk", [uuid.uuid4(), "nonsense"])
+def test_redeliver_answers_404_for_an_unknown_id(api: APIClient, pk: object) -> None:
+    assert api.post(redeliver_url(pk)).status_code == 404
+
+
+def test_redeliver_without_a_token_gets_401(make_delivery: Callable[..., Delivery]) -> None:
+    assert APIClient().post(redeliver_url(make_delivery().pk)).status_code == 401

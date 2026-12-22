@@ -9,7 +9,7 @@ Task messages can be duplicated, and several workers run at once, so two of them
 
 ## Decision
 
-A worker claims a delivery in a short transaction: `SELECT ... FOR UPDATE SKIP LOCKED` on that row, if it is pending, due and its endpoint is active, then `attempt_count + 1` and `next_attempt_at` one lease (60 s) ahead. The request runs after the commit, limited by the task's 30 s soft time limit, and by a 45 s hard limit that kills the process if the soft one cannot interrupt it. A second transaction locks the row again, logs the attempt and settles the delivery only if `attempt_count` is still the claimed number. Delivery is at least once, and `webhook-id` is the same on every attempt.
+A worker claims a delivery in a short transaction: `SELECT ... FOR UPDATE SKIP LOCKED` on that row, if it is pending, due and its endpoint is active, then `attempt_count + 1` and `next_attempt_at` one lease (60 s) ahead. The request runs after the commit, limited by the task's 30 s soft time limit, and by a 45 s hard limit that kills the process if the soft one cannot interrupt it. A second transaction locks the row again, logs the attempt and settles the delivery only if `attempt_count` is still the claimed number. A failure additionally requires the claimed lease to be in place (`next_attempt_at` unchanged): a worker that stalled past its lease on the last attempt can report after the row was failed and redelivered by hand, with the same attempt number, and its old failure would push the redelivery back by up to 12 hours. A success counts regardless, because the receiver has the event. Delivery is at least once, and `webhook-id` is the same on every attempt.
 
 A receiver sees a duplicate when:
 

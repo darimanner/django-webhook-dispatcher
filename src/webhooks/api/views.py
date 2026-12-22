@@ -5,6 +5,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status
+from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -20,6 +21,7 @@ from webhooks.api.serializers import (
     IdempotencyKeySerializer,
 )
 from webhooks.models import Delivery, DeliveryAttempt, Endpoint, Event
+from webhooks.services.delivery import DeliveryPending, redeliver
 from webhooks.services.ingest import IdempotencyConflict, ingest_event
 
 
@@ -96,6 +98,20 @@ class DeliveryViewSet(ReadOnlyModelViewSet[Delivery]):
 
     def get_serializer_class(self) -> type[DeliverySerializer]:
         return DeliveryDetailSerializer if self.action == "retrieve" else DeliverySerializer
+
+    @extend_schema(
+        request=None,
+        responses={202: DeliverySerializer, 404: OpenApiTypes.OBJECT, 409: OpenApiTypes.OBJECT},
+    )
+    @action(detail=True, methods=["post"])
+    def redeliver(self, request: Request, pk: str) -> Response:
+        """Send a finished delivery once more."""
+        # get_object turns an unknown or malformed id into a 404.
+        try:
+            delivery = redeliver(self.get_object().pk)
+        except DeliveryPending as error:
+            raise Conflict("The delivery is still pending.") from error
+        return Response(self.get_serializer(delivery).data, status=status.HTTP_202_ACCEPTED)
 
 
 def _idempotency_key(request: Request) -> str | None:

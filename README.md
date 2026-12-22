@@ -149,7 +149,7 @@ curl -i http://127.0.0.1:8000/api/v1/events/ \
   -d '{"type": "order.created", "payload": {"order": 1001}}'
 ```
 
-The first call answers 201, the same call again 200 with the same event, and another body under that key 409. An event goes to the endpoints that exist and subscribe to its type when it is posted, so add one first, in the admin or at `/api/v1/endpoints/`.
+The first call answers 201, the same call again 200 with the same event, and another body under that key 409. An event goes to the endpoints that exist and subscribe to its type when it is posted, so add one first, in the admin or at `/api/v1/endpoints/`. Type names use only `A-Z a-z 0-9 _ . -`.
 
 | What | Where |
 | --- | --- |
@@ -173,7 +173,7 @@ docker compose --profile app up -d --wait
 docker compose --profile app exec web python manage.py createsuperuser --username admin
 ```
 
-Settings are read from the shell and from the local env file, and `SECRET_KEY` has no default. `ALLOWED_HOSTS` must keep `localhost`, which the healthcheck asks for. The web server listens on `127.0.0.1` only. On a server, put a TLS proxy in front and set the proxy settings described in [`.env.example`](.env.example). `make down` stops the containers and keeps the data.
+Settings are read from the shell and from the local env file, and `SECRET_KEY` has no default. With `DEBUG` off, as it is here, the service refuses to start with the example key from `.env.example`. `ALLOWED_HOSTS` must keep `localhost`, which the healthcheck asks for. The web server listens on `127.0.0.1` only. On a server, put a TLS proxy in front and set the proxy settings described in [`.env.example`](.env.example). `make down` stops the containers and keeps the data.
 
 </details>
 

@@ -36,7 +36,7 @@ api, admin, tasks  ->  services  ->  models
 ## Principles
 
 - **One reason to change per module.** SOLID is applied where it pays for itself, not as a checklist.
-- **Network collaborators are passed in.** Code that sends a request receives the object that does it, so tests can replace it.
+- **The HTTP transport is passed in.** `send` accepts the transport that does the request, so tests can replace it. The other network calls, the DNS lookup in `targets.py` and the task publishing, are module-level and tests patch them.
 - **Typed domain exceptions.** Services raise them; only `api` translates them into HTTP responses.
 - **No interface with a single implementation.**
 - **Explicit, short transactions,** with no network call inside one.

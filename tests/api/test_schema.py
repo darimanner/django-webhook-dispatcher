@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any
 
 import pytest
@@ -17,6 +18,19 @@ def test_swagger_ui_is_public(db: None) -> None:
 
     assert response.status_code == 200
     assert "/api/schema/" in response.content.decode()
+
+
+def test_swagger_ui_files_come_from_one_exact_release(db: None) -> None:
+    # The page shares the origin of the admin, so a new release must not run by itself.
+    page = APIClient().get("/api/docs/").content.decode()
+
+    versions = re.findall(r"swagger-ui-dist@([^/\"']+)/([\w.-]+)", page)
+    assert {name for _, name in versions} >= {
+        "swagger-ui.css",
+        "swagger-ui-bundle.js",
+        "favicon-32x32.png",
+    }
+    assert all(re.fullmatch(r"\d+\.\d+\.\d+", version) for version, _ in versions)
 
 
 def test_only_the_endpoint_create_response_has_the_secret(schema: Any) -> None:

@@ -185,6 +185,27 @@ def test_request_goes_to_the_checked_address_under_the_original_name(
     assert lookups == [(name, port)]
 
 
+def test_trailing_dot_is_not_part_of_the_certificate_name(
+    make_delivery: Callable[..., Delivery],
+    make_endpoint: Callable[..., Endpoint],
+    lookups: list[tuple[str, int]],
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, content=iter([]))
+
+    endpoint = make_endpoint(url="https://example.com./hook")
+    send(make_delivery(endpoint=endpoint), transport=httpx.MockTransport(receive))
+
+    [request] = requests
+    assert request.extensions["sni_hostname"] == "example.com"
+    assert request.headers["host"] == "example.com."
+    assert request.url.host == "8.8.8.8"
+    assert lookups == [("example.com.", 443)]
+
+
 def test_ipv6_address_is_bracketed(
     make_delivery: Callable[..., Delivery], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -379,6 +400,8 @@ def test_proxy_environment_is_ignored_and_the_url_is_not_logged(
     monkeypatch.delenv("no_proxy", raising=False)
     caplog.set_level(logging.DEBUG)
     with HTTPServer(("127.0.0.1", 0), Receiver) as server:
+        # Without it a request that never arrives would block the run instead of failing it.
+        server.timeout = 5
         thread = Thread(target=server.handle_request)
         thread.start()
         url = f"http://127.0.0.1:{server.server_port}/hook?token=hunter2"

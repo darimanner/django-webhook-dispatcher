@@ -4,10 +4,15 @@ import uuid
 
 from django.contrib.postgres.fields import ArrayField
 from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
 from django.db import models
 from django.db.models import Q
 
 EVENT_TYPE_MAX_LENGTH = 100
+# Not on the model fields: the API and the admin form apply it to what comes in.
+validate_event_type = RegexValidator(
+    r"\A[A-Za-z0-9_.-]+\Z", "Event type names may use only A-Z a-z 0-9 _ . - characters."
+)
 
 
 def check_distinct_event_types(event_types: list[str]) -> None:
@@ -87,6 +92,7 @@ class Delivery(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        verbose_name_plural = "deliveries"
         constraints = [
             models.UniqueConstraint(
                 fields=["event", "endpoint"], name="delivery_unique_per_event_endpoint"

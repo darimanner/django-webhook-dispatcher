@@ -37,7 +37,7 @@ How it is built: [docs/architecture.md](docs/architecture.md).
 ## Conventions
 
 - Dependencies point one way: api, admin, tasks -> services -> models. The signing, retry and targets modules import no Django models. Nothing in `webhooks` imports `demo`.
-- One reason to change per module. Collaborators that touch the network are passed in. No interface with a single implementation.
+- One reason to change per module. The sender's HTTP transport is passed in; the other network calls (DNS lookup, task publishing) are module-level and tests patch them. No interface with a single implementation.
 - Services raise typed domain exceptions; only the API layer turns them into HTTP responses.
 - Transactions are explicit and short, with no network call inside one. List endpoints have no N+1 queries.
 - Comments only for the non-obvious why. English everywhere.

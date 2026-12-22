@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model, the API (without `redeliver`), flow step 1, the signed request itself and the URL shape check exist, everything else is planned.
+> Status: partially implemented. The data model, the API (without `redeliver`), flow step 1 and the URL shape check exist. The claim, the signed request and the attempt log are written, but no task calls them yet. Everything else is planned.
 
 ## Data model
 
@@ -39,7 +39,7 @@ The admin (planned) shows the same delivery log, read-only, with a redeliver act
 5. It always logs the attempt, but changes the delivery only if `attempt_count` still equals the claimed number, so a late worker cannot overwrite a newer outcome.
 6. A crashed worker needs no special status: the lease runs out and the row is due again. A row claimed with no attempts left becomes `failed`.
 
-Beat sweeps due rows every 10 s, in batches. Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md).
+Beat sweeps due rows every 10 s, in batches. Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md), and [ADR-0004](../adr/0004-leased-claims-at-least-once.md) for when a receiver gets an event twice.
 
 ## Retries
 

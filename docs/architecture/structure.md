@@ -7,8 +7,8 @@
 ```
 src/
   config/     settings, urls (admin, health, API, schema and docs), celery app
-  webhooks/   the domain app: models, their migrations, services/ingest.py, targets.py, signing.py, sender.py, api/
-tests/        health endpoint, app registration, model constraints, ingest, targets, signature, sender, API
+  webhooks/   the domain app: models, their migrations, services/ (ingest, delivery), targets.py, signing.py, sender.py, api/
+tests/        health endpoint, app registration, model constraints, ingest, targets, signature, sender, delivery, API
 ```
 
 ## Planned

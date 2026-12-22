@@ -1,0 +1,223 @@
+import threading
+import uuid
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from django.db import connections
+from django.db.models.signals import pre_save
+from django.utils import timezone
+
+from webhooks.models import Delivery, Endpoint
+from webhooks.sender import SendResult
+from webhooks.services.delivery import LEASE, claim, record
+
+
+def result(status: int | None = 200, **kwargs: Any) -> SendResult:
+    return SendResult(started_at=timezone.now(), duration_ms=12, response_status=status, **kwargs)
+
+
+def expire_lease(delivery: Delivery) -> None:
+    Delivery.objects.filter(pk=delivery.pk).update(next_attempt_at=timezone.now())
+
+
+def in_thread[T](pool: ThreadPoolExecutor, call: Callable[[], T]) -> Future[T]:
+    def run() -> T:
+        try:
+            return call()
+        finally:
+            connections.close_all()
+
+    return pool.submit(run)
+
+
+@contextmanager
+def claim_held_open(pool: ThreadPoolExecutor, pk: uuid.UUID) -> Iterator[Future[Delivery | None]]:
+    """Run a claim in a thread that stops, inside its transaction, until the block ends."""
+    selected, release = threading.Event(), threading.Event()
+
+    def pause_first_writer(**kwargs: object) -> None:
+        if not selected.is_set():
+            selected.set()
+            release.wait(timeout=20)
+
+    pre_save.connect(pause_first_writer, sender=Delivery)
+    try:
+        future = in_thread(pool, lambda: claim(pk))
+        assert selected.wait(timeout=10)
+        yield future
+    finally:
+        release.set()
+        pre_save.disconnect(pause_first_writer, sender=Delivery)
+
+
+def test_claim_takes_a_due_delivery_for_one_lease(
+    make_delivery: Callable[..., Delivery], django_assert_num_queries: Any
+) -> None:
+    pk = make_delivery().pk
+    before = timezone.now()
+
+    claimed = claim(pk)
+
+    assert claimed is not None
+    with django_assert_num_queries(0):
+        assert claimed.event.payload == {"order": 1}
+        assert claimed.endpoint.secret
+    stored = Delivery.objects.get(pk=pk)
+    assert claimed.attempt_count == stored.attempt_count == 1
+    assert stored.status == Delivery.Status.PENDING
+    assert stored.next_attempt_at is not None
+    assert before + LEASE <= stored.next_attempt_at <= timezone.now() + LEASE
+    assert claim(pk) is None
+
+
+def test_expired_lease_can_be_claimed_again(make_delivery: Callable[..., Delivery]) -> None:
+    delivery = make_delivery()
+    claim(delivery.pk)
+    expire_lease(delivery)
+
+    again = claim(delivery.pk)
+
+    assert again is not None
+    assert again.attempt_count == 2
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {"next_attempt_at": timezone.now() + timedelta(hours=1)},
+        {"status": "succeeded", "next_attempt_at": None, "completed_at": timezone.now()},
+        {"status": "failed", "next_attempt_at": None, "completed_at": timezone.now()},
+    ],
+    ids=["not due", "succeeded", "failed"],
+)
+def test_delivery_that_is_not_due_is_left_alone(
+    make_delivery: Callable[..., Delivery], state: dict[str, Any]
+) -> None:
+    pk = make_delivery(**state).pk
+    before = Delivery.objects.values().get(pk=pk)
+
+    assert claim(pk) is None
+    assert Delivery.objects.values().get(pk=pk) == before
+
+
+def test_delivery_to_an_inactive_endpoint_waits(
+    make_delivery: Callable[..., Delivery], make_endpoint: Callable[..., Endpoint]
+) -> None:
+    pk = make_delivery(endpoint=make_endpoint(is_active=False)).pk
+    before = Delivery.objects.values().get(pk=pk)
+
+    assert claim(pk) is None
+    assert Delivery.objects.values().get(pk=pk) == before
+
+
+@pytest.mark.django_db
+def test_unknown_delivery_is_not_claimed() -> None:
+    assert claim(uuid.uuid4()) is None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_workers_cannot_claim_one_delivery(make_delivery: Callable[..., Delivery]) -> None:
+    pk = make_delivery().pk
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with claim_held_open(pool, pk) as first:
+            second = in_thread(pool, lambda: claim(pk)).result(timeout=5)
+
+        assert second is None
+        assert first.result(timeout=10) is not None
+    assert Delivery.objects.get(pk=pk).attempt_count == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_claim_does_not_block_other_deliveries_of_the_endpoint(
+    make_delivery: Callable[..., Delivery], make_endpoint: Callable[..., Endpoint]
+) -> None:
+    endpoint = make_endpoint()
+    pk, other = (make_delivery(endpoint=endpoint).pk for _ in range(2))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with claim_held_open(pool, pk):
+            claimed = in_thread(pool, lambda: claim(other)).result(timeout=5)
+
+    assert claimed is not None
+
+
+def test_success_finishes_the_delivery(make_delivery: Callable[..., Delivery]) -> None:
+    claimed = claim(make_delivery().pk)
+    assert claimed is not None
+    sent = result(200, response_body="thanks")
+
+    record(claimed, sent)
+
+    stored = Delivery.objects.get()
+    assert stored.status == Delivery.Status.SUCCEEDED
+    assert stored.next_attempt_at is None
+    assert stored.completed_at is not None
+    attempt = stored.attempts.get()
+    assert attempt.number == 1
+    assert attempt.started_at == sent.started_at
+    assert attempt.duration_ms == 12
+    assert attempt.response_status == 200
+    assert attempt.response_body == "thanks"
+    assert attempt.error == ""
+
+
+def test_failure_finishes_the_delivery(make_delivery: Callable[..., Delivery]) -> None:
+    claimed = claim(make_delivery().pk)
+    assert claimed is not None
+
+    record(claimed, result(None, error="ReadTimeout: too slow"))
+
+    stored = Delivery.objects.get()
+    assert stored.status == Delivery.Status.FAILED
+    assert stored.next_attempt_at is None
+    assert stored.completed_at is not None
+    attempt = stored.attempts.get()
+    assert attempt.response_status is None
+    assert attempt.error == "ReadTimeout: too slow"
+
+
+def test_late_worker_logs_its_attempt_without_touching_the_delivery(
+    make_delivery: Callable[..., Delivery],
+) -> None:
+    delivery = make_delivery()
+    late = claim(delivery.pk)
+    expire_lease(delivery)
+    current = claim(delivery.pk)
+    assert late is not None and current is not None
+    before = Delivery.objects.values().get()
+
+    record(late, result(500))
+
+    assert Delivery.objects.values().get() == before
+    record(current, result(200))
+    stored = Delivery.objects.get()
+    assert stored.status == Delivery.Status.SUCCEEDED
+    assert list(stored.attempts.order_by("number").values_list("number", "response_status")) == [
+        (1, 500),
+        (2, 200),
+    ]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_late_record_waits_for_a_claim_in_progress(make_delivery: Callable[..., Delivery]) -> None:
+    delivery = make_delivery()
+    late = claim(delivery.pk)
+    assert late is not None
+    expire_lease(delivery)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with claim_held_open(pool, delivery.pk):
+            recording = in_thread(pool, lambda: record(late, result(500)))
+            with pytest.raises(TimeoutError):
+                recording.result(timeout=0.5)
+        recording.result(timeout=10)
+
+    stored = Delivery.objects.get()
+    assert stored.status == Delivery.Status.PENDING
+    assert stored.attempt_count == 2
+    assert stored.attempts.get().number == 1

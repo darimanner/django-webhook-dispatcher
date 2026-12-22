@@ -9,7 +9,7 @@ environ.Env.read_env(BASE_DIR.parent / ".env")
 
 DEBUG = env("DEBUG")
 SECRET_KEY = env("SECRET_KEY")
-ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[])
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", cast=str.strip, default=[])
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -89,14 +89,18 @@ LOGGING = {
     "loggers": {"httpx": {"level": "WARNING"}},
 }
 
+# An exact release, not "latest": the docs page shares its origin with the admin.
+SWAGGER_UI_DIST = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0"
 SPECTACULAR_SETTINGS = {
     "TITLE": "django-webhook-dispatcher",
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "SWAGGER_UI_DIST": SWAGGER_UI_DIST,
+    "SWAGGER_UI_FAVICON_HREF": f"{SWAGGER_UI_DIST}/favicon-32x32.png",
 }
 
 # Exact hostnames that may use http and private addresses, for internal and demo receivers.
-WEBHOOKS_TRUSTED_HOSTS = env.list("WEBHOOKS_TRUSTED_HOSTS", default=[])
+WEBHOOKS_TRUSTED_HOSTS = env.list("WEBHOOKS_TRUSTED_HOSTS", cast=str.strip, default=[])
 # Delay after the first failed attempt; each later one is four times longer, up to 12 h.
 WEBHOOKS_RETRY_BASE_SECONDS = env.int("WEBHOOKS_RETRY_BASE_SECONDS", default=30)
 

@@ -1,8 +1,8 @@
 # Architecture
 
-> Status: foundation, data model and event ingest
+> Status: foundation, data model, event ingest and the endpoint and event API
 
-Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin with no webhook models in it, the `GET /health/live` endpoint, a Celery app with no tasks, the data model with its database constraints, the event ingest service (idempotent, fans out to subscribed endpoints, not yet reachable over HTTP), PostgreSQL and Redis in Docker Compose, a Dockerfile, tests and CI. Everything else about events and deliveries in these documents is planned.
+Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin with no webhook models in it, the `GET /health/live` endpoint, a Celery app with no tasks, the data model with its database constraints, the event ingest service (idempotent, fans out to subscribed endpoints), token-authenticated API routes for endpoints and events, PostgreSQL and Redis in Docker Compose, a Dockerfile, tests and CI. Everything else about events and deliveries in these documents is planned.
 
 ## Goal
 

@@ -2,7 +2,7 @@
 
 Outgoing webhook delivery service: accepts events, fans them out to subscribed endpoints and delivers them with retries via Celery.
 
-> Work in progress: the data models and event ingest are in place, nothing is delivered yet.
+> Work in progress: the API accepts endpoints and events, nothing is delivered yet.
 
 ## Stack
 
@@ -27,6 +27,27 @@ Celery worker:
 ```bash
 make worker
 ```
+
+## Using the API
+
+The API takes a token that belongs to a Django user. Create both once:
+
+```bash
+uv run python src/manage.py createsuperuser --username admin
+uv run python src/manage.py drf_create_token admin
+```
+
+With `make run` going, post an event, putting the printed token in place of `<token>`:
+
+```bash
+curl -i http://127.0.0.1:8000/api/v1/events/ \
+  -H "Authorization: Token <token>" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1001" \
+  -d '{"type": "order.created", "payload": {"order": 1001}}'
+```
+
+The first call answers 201, the same call again 200 with the same event, and another body under that key 409. Endpoints that receive events are managed at `/api/v1/endpoints/`; the signing secret is in the create response and nowhere else.
 
 ## Development
 

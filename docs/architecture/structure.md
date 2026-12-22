@@ -6,9 +6,9 @@
 
 ```
 src/
-  config/     settings, urls (admin, health), celery app
-  webhooks/   the domain app: models, their migrations, services/ingest.py
-tests/        health endpoint, app registration, model constraints, ingest
+  config/     settings, urls (admin, health, API), celery app
+  webhooks/   the domain app: models, their migrations, services/ingest.py, targets.py, api/
+tests/        health endpoint, app registration, model constraints, ingest, targets, API
 ```
 
 ## Planned

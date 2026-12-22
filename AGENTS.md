@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Outgoing webhook delivery service on Django, Django REST Framework, Celery and PostgreSQL. It is a public reference implementation: code and docs must agree, and the hard parts (transactions, concurrency, retries) must be done properly. Only the foundation exists so far, there is no business logic yet.
+Outgoing webhook delivery service on Django, Django REST Framework, Celery and PostgreSQL. It is a public reference implementation: code and docs must agree, and the hard parts (transactions, concurrency, retries) must be done properly. So far there is the foundation, the data model, event ingest and the REST API; nothing is delivered yet.
 
 ## Commands
 
@@ -14,7 +14,7 @@ make run         # dev server on http://127.0.0.1:8000
 make worker      # Celery worker
 make beat        # Celery beat, run exactly one
 make test        # pytest against PostgreSQL (make up first)
-make check       # pre-commit: file checks, ruff, uv lock check, mypy --strict
+make check       # pre-commit: file checks, ruff, uv lock check, mypy --strict, OpenAPI schema
 make audit       # pip-audit over the locked runtime dependencies
 ```
 

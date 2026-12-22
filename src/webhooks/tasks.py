@@ -11,10 +11,17 @@ from webhooks.services.queue import DELIVER_TASK, enqueue
 
 # Seconds. Must stay below the lease, or a second worker could send while this one still does.
 SOFT_TIME_LIMIT = 30
+# Kills the process when the soft limit cannot interrupt it, as in a DNS lookup that hangs.
+HARD_TIME_LIMIT = 45
 SWEEP_BATCH = 500
 
 
-@shared_task(name=DELIVER_TASK, ignore_result=True, soft_time_limit=SOFT_TIME_LIMIT)
+@shared_task(
+    name=DELIVER_TASK,
+    ignore_result=True,
+    soft_time_limit=SOFT_TIME_LIMIT,
+    time_limit=HARD_TIME_LIMIT,
+)
 def deliver(delivery_id: str) -> None:
     delivery = claim(UUID(delivery_id))
     if delivery is None:

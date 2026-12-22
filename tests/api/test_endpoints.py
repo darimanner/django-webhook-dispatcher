@@ -9,6 +9,7 @@ from django.utils import timezone
 from pytest_django import Settings
 from rest_framework.test import APIClient
 
+from webhooks.api.serializers import EndpointSerializer
 from webhooks.models import Endpoint
 
 LIST_URL = "/api/v1/endpoints/"
@@ -80,6 +81,23 @@ def test_patch_changes_the_endpoint(api: APIClient, make_endpoint: Callable[...,
     endpoint.refresh_from_db()
     assert not endpoint.is_active
     assert endpoint.event_types == ["order.paid"]
+
+
+def test_patch_does_not_undo_a_concurrent_switch_off(
+    make_endpoint: Callable[..., Endpoint],
+) -> None:
+    stale = make_endpoint()
+    last_update = stale.updated_at
+    Endpoint.objects.update(is_active=False)
+    serializer = EndpointSerializer(stale, data={"description": "Orders"}, partial=True)
+    serializer.is_valid(raise_exception=True)
+
+    serializer.save()
+
+    stored = Endpoint.objects.get()
+    assert stored.description == "Orders"
+    assert not stored.is_active
+    assert stored.updated_at > last_update
 
 
 @pytest.mark.parametrize("method", ["put", "delete"])

@@ -9,7 +9,7 @@ Task messages can be duplicated, and several workers run at once, so two of them
 
 ## Decision
 
-A worker claims a delivery in a short transaction: `SELECT ... FOR UPDATE SKIP LOCKED` on that row, if it is pending, due and its endpoint is active, then `attempt_count + 1` and `next_attempt_at` one lease (60 s) ahead. The request runs after the commit, limited by the task's 30 s soft time limit. A second transaction locks the row again, logs the attempt and settles the delivery only if `attempt_count` is still the claimed number. Delivery is at least once, and `webhook-id` is the same on every attempt.
+A worker claims a delivery in a short transaction: `SELECT ... FOR UPDATE SKIP LOCKED` on that row, if it is pending, due and its endpoint is active, then `attempt_count + 1` and `next_attempt_at` one lease (60 s) ahead. The request runs after the commit, limited by the task's 30 s soft time limit, and by a 45 s hard limit that kills the process if the soft one cannot interrupt it. A second transaction locks the row again, logs the attempt and settles the delivery only if `attempt_count` is still the claimed number. Delivery is at least once, and `webhook-id` is the same on every attempt.
 
 A receiver sees a duplicate when:
 
@@ -31,10 +31,10 @@ A receiver sees a duplicate when:
 
 - Receivers have to deduplicate by `webhook-id`; one that does not will process some events twice
 - After a crash the delivery waits for the rest of the lease, up to a minute
-- A crashed attempt counts against the limit and leaves a gap in the log, because nobody was left to write it
+- A crashed or killed attempt counts against the limit and leaves a gap in the log, because nobody was left to write it
 - Deliveries parked on inactive endpoints stay due, so every sweep scans them again; with a very large number of them the sweep gets slower
 - A success reported after the lease was taken over is logged but does not finish the delivery, so the event is sent again
-- Workers compare the lease with their own clocks, which must agree within the 30 s between the time limit and the lease
+- Workers compare the lease with their own clocks, which must agree within the 15 s between the hard time limit and the lease
 
 **Neutral:**
 

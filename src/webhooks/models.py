@@ -102,6 +102,8 @@ class Delivery(models.Model):
                 condition=Q(status=DeliveryStatus.PENDING),
                 name="delivery_due_idx",
             ),
+            # The order of the API list. The log is never pruned, so a sort gets slower forever.
+            models.Index(fields=["-created_at", "-id"], name="delivery_newest_idx"),
         ]
 
     def __str__(self) -> str:

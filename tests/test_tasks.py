@@ -23,8 +23,10 @@ def test_task_answers_to_the_published_name() -> None:
 
 def test_task_gives_up_well_before_its_lease_ends() -> None:
     assert tasks.deliver.soft_time_limit == tasks.SOFT_TIME_LIMIT
+    assert tasks.deliver.time_limit == tasks.HARD_TIME_LIMIT
     # The slack covers storing the result and small clock differences between workers.
     assert tasks.SOFT_TIME_LIMIT * 2 <= LEASE.total_seconds()
+    assert tasks.SOFT_TIME_LIMIT + 10 <= tasks.HARD_TIME_LIMIT <= LEASE.total_seconds() - 10
 
 
 @pytest.mark.django_db(transaction=True)

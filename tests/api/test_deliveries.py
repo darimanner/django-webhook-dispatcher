@@ -3,10 +3,13 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from pytest_django import DjangoAssertNumQueries
 from rest_framework.test import APIClient
 
+from webhooks.api.pagination import NewestFirstPagination
 from webhooks.models import Delivery, DeliveryAttempt
 
 LIST_URL = "/api/v1/deliveries/"
@@ -85,6 +88,29 @@ def test_list_runs_a_constant_number_of_queries(
     # The token with its user, then the deliveries.
     with django_assert_num_queries(2):
         assert len(api.get(LIST_URL).data["results"]) == 5
+
+
+def test_every_page_of_the_list_is_read_in_index_order(
+    api: APIClient, make_delivery: Callable[..., Delivery], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(NewestFirstPagination, "page_size", 1)
+    for _ in range(3):
+        make_delivery()
+
+    with CaptureQueriesContext(connection) as queries:
+        second_page = api.get(LIST_URL).data["next"]
+        api.get(second_page)
+
+    pages = [q["sql"] for q in queries if 'FROM "webhooks_delivery"' in q["sql"]]
+    assert len(pages) == 2
+    with connection.cursor() as cursor:
+        # A table this small is always scanned, unless scans are made expensive.
+        cursor.execute("SET LOCAL enable_seqscan = off")
+        for sql in pages:
+            cursor.execute(f"EXPLAIN {sql}")
+            plan = "\n".join(line for (line,) in cursor.fetchall())
+            assert "delivery_newest_idx" in plan
+            assert "Sort" not in plan
 
 
 def test_retrieve_includes_the_attempts_in_order(

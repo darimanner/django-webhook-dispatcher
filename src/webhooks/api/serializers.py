@@ -40,6 +40,13 @@ class EndpointSerializer(serializers.ModelSerializer[Endpoint]):
             raise serializers.ValidationError(str(error)) from error
         return value
 
+    def update(self, instance: Endpoint, validated_data: dict[str, Any]) -> Endpoint:
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        # Only what was sent: writing every column could undo a concurrent switch-off.
+        instance.save(update_fields=[*validated_data, "updated_at"])
+        return instance
+
 
 class EndpointCreatedSerializer(EndpointSerializer):
     """The only representation that carries the signing secret."""

@@ -1,14 +1,17 @@
 import gzip
 import json
 import logging
+import time
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 
 import httpx
 import pytest
+from celery.exceptions import SoftTimeLimitExceeded
 from django.utils import timezone
 
+from webhooks import sender
 from webhooks.models import Delivery, Endpoint, Event
 from webhooks.sender import ERROR_LIMIT, RESPONSE_BODY_LIMIT, send
 from webhooks.signing import sign
@@ -158,17 +161,40 @@ def test_reading_stops_at_the_limit(make_delivery: Callable[..., Delivery]) -> N
     assert chunks_read == 2
 
 
-def test_body_that_breaks_off_keeps_the_status(make_delivery: Callable[..., Delivery]) -> None:
+# The second one is how the task's soft time limit arrives: raised from wherever the code is.
+@pytest.mark.parametrize("error", [httpx.ReadError("reset"), SoftTimeLimitExceeded()])
+def test_body_that_breaks_off_keeps_the_status(
+    make_delivery: Callable[..., Delivery], error: Exception
+) -> None:
     def body() -> Iterator[bytes]:
         yield b"partial"
-        raise httpx.ReadError("reset")
+        raise error
 
     transport = httpx.MockTransport(lambda request: httpx.Response(200, content=body()))
     result = send(make_delivery(), transport=transport)
 
     assert result.ok
     assert result.response_status == 200
-    assert result.error == "ReadError: reset"
+    assert result.response_body == "partial"
+    assert result.error == f"{type(error).__name__}: {error}"
+
+
+def test_dripping_body_is_cut_off(
+    make_delivery: Callable[..., Delivery], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sender, "REQUEST_TIMEOUT", 0.1)
+
+    def body() -> Iterator[bytes]:
+        for _ in range(100):
+            time.sleep(0.02)
+            yield b"."
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=body()))
+    result = send(make_delivery(), transport=transport)
+
+    assert result.ok
+    assert result.error == ""
+    assert 1 <= len(result.response_body) <= 6
 
 
 def test_binary_body_is_stored_without_nul(make_delivery: Callable[..., Delivery]) -> None:

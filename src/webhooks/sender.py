@@ -66,13 +66,20 @@ def send(delivery: Delivery, *, transport: httpx.BaseTransport | None = None) ->
             client.stream("POST", endpoint.url, content=body, headers=headers) as response,
         ):
             status = response.status_code
+            # Each byte of a dripping body restarts the read timeout, so the whole body has its own.
+            deadline = time.monotonic() + REQUEST_TIMEOUT
             # Raw: a small compressed body could expand to gigabytes.
             for chunk in response.iter_raw():
                 prefix += chunk
-                if len(prefix) >= RESPONSE_BODY_LIMIT:
+                if len(prefix) >= RESPONSE_BODY_LIMIT or time.monotonic() >= deadline:
                     break
-    # UnicodeError: the resolver raises it for a host label that is empty or too long.
-    except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
+    except Exception as exc:
+        # UnicodeError: the resolver raises it for a host label that is empty or too long.
+        expected = isinstance(exc, httpx.HTTPError | httpx.InvalidURL | UnicodeError)
+        # The receiver has answered once the status is known, so then not even the caller's
+        # time limit, which can interrupt a read, may turn the answer into a failure.
+        if status is None and not expected:
+            raise
         # Bounded, because a protocol error quotes the receiver's invalid line in full.
         error = f"{type(exc).__name__}: {exc}"[:ERROR_LIMIT]
 

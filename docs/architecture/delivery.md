@@ -36,7 +36,7 @@ The admin (planned) shows the same delivery log, read-only, with a redeliver act
 1. `POST /api/v1/events/` stores the event and one delivery per active subscribed endpoint in one transaction. A repeated idempotency key creates nothing ([ADR-0003](../adr/0003-idempotent-event-ingest.md)).
 2. `on_commit(robust=True)` publishes one task per delivery. If the broker is down the request still succeeds, at most about 2 s later: publishing is not retried, and after the first failure the remaining deliveries are left to the sweep.
 3. The worker claims the row with `SELECT ... FOR UPDATE SKIP LOCKED`, only if it is pending, due and its endpoint is active. It increments `attempt_count`, moves `next_attempt_at` one lease (60 s) ahead and commits.
-4. It sends the request outside any transaction. The task's soft time limit (30 s) is shorter than the lease; hitting it is a failed attempt.
+4. It sends the request outside any transaction. The task's soft time limit (30 s) is shorter than the lease; hitting it before the receiver answered is a failed attempt. What the soft limit cannot interrupt, such as a DNS lookup that hangs, ends at the hard limit (45 s): the worker process is killed, nothing is logged and the lease takes over as after a crash.
 5. It always logs the attempt, but changes the delivery only if `attempt_count` still equals the claimed number, so a late worker cannot overwrite a newer outcome.
 6. A crashed worker needs no special status: the lease runs out and the row is due again. A row claimed with no attempts left becomes `failed` (planned).
 
@@ -53,8 +53,8 @@ Beat sweeps due rows every 10 s, in batches (planned). Duplicate task messages a
 
 A `POST` with the compact UTF-8 JSON body `{"type", "timestamp", "data"}`, where `timestamp` is when the event was created and `data` is its payload.
 
-- Connect, write and each read may take 10 s; the task's soft time limit bounds the whole attempt
-- Only the first 1 KB of the response is read, without decompression, then the connection is closed. The status line decides the outcome, even if the body breaks off
+- Connect, write and each read may take 10 s; the task's time limits bound the whole attempt
+- Only the first 1 KB of the response is read, without decompression, and no new read starts after 10 s, then the connection is closed. The status line decides the outcome, even if the body breaks off or the time limit hits while it is read
 - Connect, TLS, timeout, protocol and URL errors fail the attempt, and `error` says why
 - Logs never contain the secret or a full target URL, whose query string may hold a token
 

@@ -27,7 +27,7 @@ Change dependencies only with `uv add` / `uv remove`; never edit `uv.lock` by ha
 
 ## Layout
 
-- `src/config/`: settings, URLs, Celery app
+- `src/config/`: settings, URLs, Celery app, changes to the admin of other packages
 - `src/webhooks/`: the webhook domain app
 - `src/demo/`: demo receiver and seed command, installed only with `DEMO_ENABLED`
 - `tests/`: pytest suite

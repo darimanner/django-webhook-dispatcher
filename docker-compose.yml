@@ -1,4 +1,60 @@
+# The service itself, started with `--profile app`. A name without a value is passed through from
+# the shell or a local env file, and stays unset otherwise. No `:?` here: Compose would demand the
+# value for `make up` too.
+x-app: &app
+  image: ${COMPOSE_PROJECT_NAME}-app
+  pull_policy: never
+  profiles: [app]
+  environment:
+    - SECRET_KEY
+    - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1}
+    - DATABASE_URL=postgres://webhooks:webhooks@db:5432/webhooks
+    - REDIS_URL=redis://redis:6379/0
+    - WEBHOOKS_TRUSTED_HOSTS
+    - WEBHOOKS_RETRY_BASE_SECONDS
+    - DEMO_ENABLED
+    - CSRF_TRUSTED_ORIGINS
+    - SECURE_COOKIES
+    - TRUST_X_FORWARDED_PROTO
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+
 services:
+  # Builds the one image the other app services run.
+  migrate:
+    <<: *app
+    build: .
+    pull_policy: build
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+
+  worker:
+    <<: *app
+    command: ["celery", "-A", "config", "worker", "-l", "info"]
+    # The image's healthcheck asks the web server.
+    healthcheck:
+      disable: true
+
+  # Run exactly one: every instance would publish each periodic task.
+  beat:
+    <<: *app
+    # The working directory is read-only for the image's user.
+    command: ["celery", "-A", "config", "beat", "-l", "info", "--schedule", "/tmp/celerybeat-schedule"]
+    healthcheck:
+      disable: true
+
   db:
     image: postgres:17
     environment:

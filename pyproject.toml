@@ -6,10 +6,12 @@ readme = "README.md"
 authors = [{ name = "Kostiantyn Durlov", email = "konstantin_durlov.dev@protonmail.com" }]
 requires-python = ">=3.13.13"
 dependencies = [
-    "celery>=5.6.3",
+    "celery[redis]>=5.6.3",
     "django>=6.1.4",
     "django-environ>=0.14.0",
+    "django-filter>=26.2",
     "djangorestframework>=3.18.3",
+    "drf-spectacular>=0.30.0",
     "gunicorn>=27.0.1",
     "httpx>=0.28.1",
     "psycopg[binary]>=3.3.6",
@@ -41,7 +43,7 @@ mypy_path = "src"
 files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-module = "environ"
+module = ["environ", "django_filters.*"]
 ignore_missing_imports = true
 
 [tool.django-stubs]

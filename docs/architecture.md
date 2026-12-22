@@ -1,8 +1,8 @@
 # Architecture
 
-> Status: foundation only
+> Status: implemented
 
-Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin with no webhook models in it, the `GET /health/live` endpoint, a Celery app with no tasks, an empty `webhooks` app, PostgreSQL and Redis in Docker Compose, a Dockerfile, tests and CI. Everything about events and deliveries in these documents is planned.
+Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin for endpoints and a read-only delivery log with a redeliver action, the `GET /health/live` endpoint, the data model with its database constraints, the event ingest service (idempotent, fans out to subscribed endpoints), a Celery task that claims a delivery, sends one signed request to a checked public address, logs the attempt and schedules the next one until the attempts run out, a sweep that Celery beat starts every 10 s to queue due deliveries, token-authenticated API routes for endpoints, events and the delivery log, redelivery of a finished delivery, an OpenAPI schema with Swagger UI, PostgreSQL and Redis in Docker Compose with an `app` profile that runs the whole service (one migration run, web, worker, one beat), opt-in settings for a TLS proxy, an opt-in demo mode, a Dockerfile, tests and CI.
 
 ## Goal
 
@@ -15,11 +15,11 @@ Out of scope:
 
 - Multi-tenancy: there is one trusted internal producer
 - Exactly-once delivery: delivery is at least once, receivers deduplicate by `webhook-id`
-- A hosted demo: demo mode (planned) is for whoever deploys the project
+- A hosted demo: [demo mode](architecture/delivery.md#demo-mode) is for whoever deploys the project
 
-## Planned shape
+## Shape
 
-The API stores an event and one delivery per subscribed endpoint in PostgreSQL. Celery carries only delivery ids: a worker claims the row, sends the request and records the attempt. Celery beat picks up rows that are due, so a lost message delays a delivery and does not lose it.
+The API stores an event and one delivery per subscribed endpoint in PostgreSQL. Celery carries only delivery ids: a worker claims the row, sends the request and records the attempt. A sweep started by Celery beat picks up rows that are due, so a lost message delays a delivery and does not lose it.
 
 ## Documents
 

@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -9,10 +10,16 @@ environ.Env.read_env(BASE_DIR.parent / ".env")
 
 DEBUG = env("DEBUG")
 SECRET_KEY = env("SECRET_KEY")
+# The value in .env.example is public, so anyone could forge a session signed with it.
+if not DEBUG and SECRET_KEY == "change-me":
+    raise ImproperlyConfigured(
+        "SECRET_KEY is the example value and DEBUG is off. "
+        "Set your own, for example with: openssl rand -base64 48"
+    )
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", cast=str.strip, default=[])
 
 # Behind a TLS proxy the admin login answers 403 until Django learns of https, by one of these two.
-CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", cast=str.strip, default=[])
 # Any client can send this header, so trust it only behind a proxy that overwrites it.
 SECURE_PROXY_SSL_HEADER = (
     ("HTTP_X_FORWARDED_PROTO", "https")

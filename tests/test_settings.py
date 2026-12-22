@@ -1,6 +1,8 @@
 import json
+import re
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -44,10 +46,28 @@ def test_proxy_settings_are_switched_on_by_the_environment(run_django: Run) -> N
     ]
 
 
-@pytest.mark.parametrize("name", ["ALLOWED_HOSTS", "WEBHOOKS_TRUSTED_HOSTS"])
-def test_host_lists_ignore_spaces_around_commas(run_django: Run, name: str) -> None:
+@pytest.mark.parametrize(
+    "name", ["ALLOWED_HOSTS", "CSRF_TRUSTED_ORIGINS", "WEBHOOKS_TRUSTED_HOSTS"]
+)
+def test_lists_ignore_spaces_around_commas(run_django: Run, name: str) -> None:
     code = f"from django.conf import settings; print(settings.{name})"
 
-    result = run_django(code, **{name: " web , internal ,"})
+    result = run_django(code, **{name: " https://a.example , https://b.example ,"})
 
-    assert result.stdout.strip() == "['web', 'internal']"
+    assert result.stdout.strip() == "['https://a.example', 'https://b.example']"
+
+
+def example_secret_key() -> str:
+    example = Path(__file__).resolve().parent.parent / ".env.example"
+    [key] = re.findall(r"^SECRET_KEY=(.*)$", example.read_text(), re.MULTILINE)
+    return str(key)
+
+
+def test_example_secret_key_is_refused_without_debug(run_django: Run) -> None:
+    with pytest.raises(AssertionError, match="ImproperlyConfigured: SECRET_KEY is the example"):
+        run_django("", DEBUG="false", SECRET_KEY=example_secret_key())
+
+
+@pytest.mark.parametrize(("debug", "key"), [("true", None), ("false", "a-key-of-my-own")])
+def test_secret_key_is_accepted(run_django: Run, debug: str, key: str | None) -> None:
+    run_django("", DEBUG=debug, SECRET_KEY=key or example_secret_key())

@@ -6,6 +6,7 @@ from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db.models import QuerySet
+from django.db.models.constants import LOOKUP_SEP
 from django.http import HttpRequest
 from django.utils.functional import cached_property
 
@@ -59,6 +60,12 @@ class EndpointAdmin(_ModelAdmin):
     form = EndpointForm
     list_display = ["url", "description", "event_types", "is_active", "created_at"]
     ordering = ["-created_at", "-pk"]
+
+    def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
+        # A list URL may filter by any own column, so a viewer could guess the secret by prefix.
+        if "secret" in lookup.split(LOOKUP_SEP):
+            return False
+        return super().lookup_allowed(lookup, value, request)
 
     def has_delete_permission(self, request: HttpRequest, obj: object = None) -> bool:
         return False

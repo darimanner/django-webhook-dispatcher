@@ -18,7 +18,11 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",
     "rest_framework",
+    "rest_framework.authtoken",
+    "django_filters",
+    "drf_spectacular",
     "webhooks",
 ]
 
@@ -63,5 +67,45 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR.parent / "staticfiles"
 
+REST_FRAMEWORK = {
+    # Token comes first: it sets WWW-Authenticate, so a missing token is a 401 and not a 403.
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.TokenAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_PARSER_CLASSES": ["webhooks.api.parsers.BoundedJSONParser"],
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    # At INFO httpx logs every full URL, and a query string can hold a receiver's token.
+    "loggers": {"httpx": {"level": "WARNING"}},
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "django-webhook-dispatcher",
+    "VERSION": "0.1.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+}
+
+# Exact hostnames that may be called over http, for internal and demo receivers.
+WEBHOOKS_TRUSTED_HOSTS = env.list("WEBHOOKS_TRUSTED_HOSTS", default=[])
+# Delay after the first failed attempt; each later one is four times longer, up to 12 h.
+WEBHOOKS_RETRY_BASE_SECONDS = env.int("WEBHOOKS_RETRY_BASE_SECONDS", default=30)
+
 CELERY_BROKER_URL = env("REDIS_URL")
 CELERY_TASK_ACKS_LATE = True
+# Publishing happens inside a request, so with the broker down it must give up within seconds.
+# Each option stops another wait: reconnects, a host that drops packets, a server that hangs.
+CELERY_TASK_PUBLISH_RETRY = False
+CELERY_BROKER_TRANSPORT_OPTIONS = {
+    "max_retries": 0,
+    "socket_connect_timeout": 1,
+    "socket_timeout": 2,
+}
+# For the worker and beat: by default both exit for good after 100 failed reconnects.
+CELERY_BROKER_CONNECTION_MAX_RETRIES = None

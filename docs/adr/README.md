@@ -19,3 +19,6 @@ See [template.md](template.md). An ADR is short: 1 page, 2 at most.
 
 - [0001 - Services over the Django ORM](0001-services-over-the-django-orm.md)
 - [0002 - Delivery state in PostgreSQL](0002-delivery-state-in-postgres.md)
+- [0003 - Idempotent event ingest](0003-idempotent-event-ingest.md)
+- [0004 - Leased claims, delivery at least once](0004-leased-claims-at-least-once.md)
+- [0005 - Standard Webhooks signature](0005-standard-webhooks-signature.md)

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Outgoing webhook delivery service on Django, Django REST Framework, Celery and PostgreSQL. It is a public reference implementation: code and docs must agree, and the hard parts (transactions, concurrency, retries) must be done properly. So far there is the foundation, the data model, event ingest, the REST API and a task that delivers each event once; there are no retries yet.
+Outgoing webhook delivery service on Django, Django REST Framework, Celery and PostgreSQL. It is a public reference implementation: code and docs must agree, and the hard parts (transactions, concurrency, retries) must be done properly. So far there is the foundation, the data model, event ingest, the REST API, a task that delivers events and the retry schedule; the sweep that starts due retries does not exist yet.
 
 ## Commands
 

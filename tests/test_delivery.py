@@ -166,19 +166,73 @@ def test_success_finishes_the_delivery(make_delivery: Callable[..., Delivery]) -
     assert attempt.error == ""
 
 
-def test_failure_finishes_the_delivery(make_delivery: Callable[..., Delivery]) -> None:
+def test_failure_schedules_the_next_attempt(make_delivery: Callable[..., Delivery]) -> None:
     claimed = claim(make_delivery().pk)
     assert claimed is not None
+    before = timezone.now()
 
     record(claimed, result(None, error="ReadTimeout: too slow"))
+
+    stored = Delivery.objects.get()
+    assert stored.status == Delivery.Status.PENDING
+    assert stored.completed_at is None
+    assert stored.next_attempt_at is not None
+    earliest, latest = timedelta(seconds=30 * 0.8), timedelta(seconds=30 * 1.2)
+    assert before + earliest <= stored.next_attempt_at <= timezone.now() + latest
+    attempt = stored.attempts.get()
+    assert attempt.response_status is None
+    assert attempt.error == "ReadTimeout: too slow"
+
+
+# The second case is a redelivered row: it was granted one attempt on top of the usual eight.
+@pytest.mark.parametrize(("used", "allowed"), [(7, 8), (8, 9)])
+def test_failure_of_the_last_attempt_fails_the_delivery(
+    make_delivery: Callable[..., Delivery], used: int, allowed: int
+) -> None:
+    claimed = claim(make_delivery(attempt_count=used, max_attempts=allowed).pk)
+    assert claimed is not None
+
+    record(claimed, result(500))
 
     stored = Delivery.objects.get()
     assert stored.status == Delivery.Status.FAILED
     assert stored.next_attempt_at is None
     assert stored.completed_at is not None
-    attempt = stored.attempts.get()
-    assert attempt.response_status is None
-    assert attempt.error == "ReadTimeout: too slow"
+    assert stored.attempts.get().number == allowed
+
+
+def test_delivery_abandoned_on_its_last_attempt_is_failed_by_the_next_claim(
+    make_delivery: Callable[..., Delivery],
+) -> None:
+    delivery = make_delivery(attempt_count=7)
+    assert claim(delivery.pk) is not None
+
+    assert claim(delivery.pk) is None
+    assert Delivery.objects.get().status == Delivery.Status.PENDING
+
+    expire_lease(delivery)
+    assert claim(delivery.pk) is None
+
+    stored = Delivery.objects.get()
+    assert stored.status == Delivery.Status.FAILED
+    assert stored.next_attempt_at is None
+    assert stored.completed_at is not None
+    assert stored.attempt_count == 8
+    assert not stored.attempts.exists()
+
+
+def test_late_success_of_the_last_attempt_still_counts(
+    make_delivery: Callable[..., Delivery],
+) -> None:
+    delivery = make_delivery(attempt_count=7)
+    late = claim(delivery.pk)
+    assert late is not None
+    expire_lease(delivery)
+    claim(delivery.pk)
+
+    record(late, result(200))
+
+    assert Delivery.objects.get().status == Delivery.Status.SUCCEEDED
 
 
 def test_late_worker_logs_its_attempt_without_touching_the_delivery(

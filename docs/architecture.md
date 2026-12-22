@@ -1,8 +1,8 @@
 # Architecture
 
-> Status: foundation, data model, event ingest, the REST API and delivery without retries
+> Status: foundation, data model, event ingest, the REST API, delivery and the retry schedule
 
-Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin with no webhook models in it, the `GET /health/live` endpoint, the data model with its database constraints, the event ingest service (idempotent, fans out to subscribed endpoints), a Celery task that claims a delivery, sends one signed request and logs the attempt, token-authenticated API routes for endpoints, events and the delivery log, an OpenAPI schema with Swagger UI, PostgreSQL and Redis in Docker Compose, a Dockerfile, tests and CI. Everything else about events and deliveries in these documents is planned.
+Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin with no webhook models in it, the `GET /health/live` endpoint, the data model with its database constraints, the event ingest service (idempotent, fans out to subscribed endpoints), a Celery task that claims a delivery, sends one signed request, logs the attempt and schedules the next one until the attempts run out, token-authenticated API routes for endpoints, events and the delivery log, an OpenAPI schema with Swagger UI, PostgreSQL and Redis in Docker Compose, a Dockerfile, tests and CI. Everything else about events and deliveries in these documents is planned.
 
 ## Goal
 

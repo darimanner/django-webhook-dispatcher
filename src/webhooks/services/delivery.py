@@ -4,7 +4,8 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 
-from webhooks.models import Delivery, DeliveryAttempt
+from webhooks.models import Delivery, DeliveryAttempt, DeliveryStatus
+from webhooks.retry import next_delay
 from webhooks.sender import SendResult
 
 # How long a worker owns a claimed delivery. Must outlast the task's soft time limit.
@@ -15,7 +16,8 @@ LEASE = timedelta(seconds=60)
 def claim(delivery_id: UUID) -> Delivery | None:
     """Take a due delivery for one attempt, or return None if there is nothing to do.
 
-    A worker that dies needs no cleanup: the lease runs out and the row is due again.
+    A worker that dies needs no cleanup: the lease runs out and the row is due again. If that
+    was its last attempt, the delivery is failed here.
     """
     now = timezone.now()
     delivery = (
@@ -32,6 +34,9 @@ def claim(delivery_id: UUID) -> Delivery | None:
     )
     if delivery is None:
         return None
+    if delivery.attempt_count >= delivery.max_attempts:
+        _finish(delivery, Delivery.Status.FAILED)
+        return None
     delivery.attempt_count += 1
     delivery.next_attempt_at = now + LEASE
     delivery.save(update_fields=["attempt_count", "next_attempt_at"])
@@ -40,7 +45,7 @@ def claim(delivery_id: UUID) -> Delivery | None:
 
 @transaction.atomic
 def record(delivery: Delivery, result: SendResult) -> None:
-    """Log the attempt of a claimed delivery and settle the delivery.
+    """Log the attempt of a claimed delivery, then finish the delivery or schedule a retry.
 
     If the delivery was claimed again in the meantime, only the attempt is logged.
     """
@@ -56,7 +61,17 @@ def record(delivery: Delivery, result: SendResult) -> None:
     )
     if current.attempt_count != delivery.attempt_count:
         return
-    current.status = Delivery.Status.SUCCEEDED if result.ok else Delivery.Status.FAILED
-    current.next_attempt_at = None
-    current.completed_at = timezone.now()
-    current.save(update_fields=["status", "next_attempt_at", "completed_at"])
+    if result.ok:
+        _finish(current, Delivery.Status.SUCCEEDED)
+    elif current.attempt_count >= current.max_attempts:
+        _finish(current, Delivery.Status.FAILED)
+    else:
+        current.next_attempt_at = timezone.now() + next_delay(current.attempt_count)
+        current.save(update_fields=["next_attempt_at"])
+
+
+def _finish(delivery: Delivery, status: DeliveryStatus) -> None:
+    delivery.status = status
+    delivery.next_attempt_at = None
+    delivery.completed_at = timezone.now()
+    delivery.save(update_fields=["status", "next_attempt_at", "completed_at"])

@@ -2,7 +2,7 @@
 
 Outgoing webhook delivery service: accepts events, fans them out to subscribed endpoints and delivers them with retries via Celery.
 
-> Work in progress: events are signed, sent to every subscribed endpoint once and logged. Retries, the sweep that recovers lost messages and SSRF protection are still to come.
+> Work in progress: events are signed, sent to every subscribed endpoint and logged, and a failed delivery gets a time for its next attempt. The sweep that sends due retries and recovers lost messages, and SSRF protection, are still to come.
 
 ## Stack
 

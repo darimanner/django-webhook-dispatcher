@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model, the API (without `redeliver`), the flow, the request, the signature and the URL shape check exist. Retries, the attempt limit, the beat sweep, the address checks, the admin and demo mode are planned. Until retries exist the first failed attempt fails the delivery, and until the sweep exists nothing picks up a delivery whose message was lost.
+> Status: partially implemented. The data model, the API (without `redeliver`), the flow, the request, the signature, the retry schedule, the attempt limit and the URL shape check exist. The beat sweep, the address checks, the admin and demo mode are planned. Until the sweep exists nothing picks up a delivery whose retry is due or whose message was lost.
 
 ## Data model
 
@@ -37,14 +37,14 @@ The admin (planned) shows the same delivery log, read-only, with a redeliver act
 3. The worker claims the row with `SELECT ... FOR UPDATE SKIP LOCKED`, only if it is pending, due and its endpoint is active. It increments `attempt_count`, moves `next_attempt_at` one lease (60 s) ahead and commits.
 4. It sends the request outside any transaction. The task's soft time limit (30 s) is shorter than the lease; hitting it is a failed attempt.
 5. It always logs the attempt, but changes the delivery only if `attempt_count` still equals the claimed number, so a late worker cannot overwrite a newer outcome.
-6. A crashed worker needs no special status: the lease runs out and the row is due again. A row claimed with no attempts left becomes `failed` (planned).
+6. A crashed worker needs no special status: the lease runs out and the row is due again. If the crash took the last attempt, the next claim marks the row `failed` and sends nothing; if that worker was only slow and still reports a success, the row becomes `succeeded` after all. A crashed attempt is counted but not logged, so the log can hold fewer attempts than `attempt_count`.
 
 Beat sweeps due rows every 10 s, in batches (planned). Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md), and [ADR-0004](../adr/0004-leased-claims-at-least-once.md) for when a receiver gets an event twice.
 
 ## Retries
 
 - 2xx is success. Everything else fails the attempt, 3xx and 4xx included
-- 8 attempts. The delay after attempt `n` is `min(30 s * 4^(n-1), 12 h)` with 20% jitter either way, about 23 hours in total
+- 8 attempts. The delay after attempt `n` is `min(30 s * 4^(n-1), 12 h)` with 20% jitter either way, about 23 hours in total. `WEBHOOKS_RETRY_BASE_SECONDS` changes the 30 s
 - Deliveries to an inactive endpoint wait, and resume when it is reactivated
 - Manual redelivery of a finished delivery grants one more attempt and keeps the same `webhook-id`
 

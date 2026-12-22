@@ -61,7 +61,7 @@ def test_soft_time_limit_is_a_failed_attempt(
     tasks.deliver(str(delivery.pk))
 
     delivery.refresh_from_db()
-    assert delivery.status == Delivery.Status.FAILED
+    assert delivery.status == Delivery.Status.PENDING
     attempt = delivery.attempts.get()
     assert attempt.response_status is None
     assert "30 s" in attempt.error

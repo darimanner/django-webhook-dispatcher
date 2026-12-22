@@ -8,7 +8,7 @@
 src/
   config/     settings, urls (admin, health, API, schema and docs), celery app
   webhooks/   the domain app: models, their migrations, services/ (ingest, delivery, queue), tasks.py, admin.py, targets.py, signing.py, retry.py, sender.py, api/
-tests/        health endpoint, app registration, model constraints, ingest, targets, signature, retry delays, sender, delivery, queue, task, API, admin
+tests/        health endpoint, app registration, proxy settings, model constraints, ingest, targets, signature, retry delays, sender, delivery, queue, task, API, admin
 ```
 
 ## Planned

@@ -7,7 +7,7 @@ Outgoing webhook delivery service on Django, Django REST Framework, Celery and P
 ```bash
 make install     # uv sync + pre-commit hooks
 make up          # PostgreSQL and Redis in Docker
-make down        # stop them
+make down        # stop them and the app profile, keeping the data
 make migrations  # generate migrations from model changes
 make migrate     # apply migrations
 make run         # dev server on http://127.0.0.1:8000

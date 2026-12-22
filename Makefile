@@ -8,7 +8,7 @@ up:
 	docker compose up -d --wait
 
 down:
-	docker compose down
+	docker compose --profile app down
 
 migrations:
 	uv run python src/manage.py makemigrations

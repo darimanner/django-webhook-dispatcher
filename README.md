@@ -28,6 +28,18 @@ make worker
 make beat   # exactly one
 ```
 
+## Running everything in Docker
+
+The `app` profile of Docker Compose builds the image, applies the migrations and starts the web server, the worker and one beat next to PostgreSQL and Redis:
+
+```bash
+export SECRET_KEY="$(openssl rand -base64 48)"   # keep it: a new one logs everyone out
+docker compose --profile app up -d --wait
+docker compose --profile app exec web python manage.py createsuperuser --username admin
+```
+
+The web server listens on `127.0.0.1:8000` only, `APP_PORT` changes the port. Settings are read from the shell and from the local env file, and `SECRET_KEY` has no default. `ALLOWED_HOSTS` must keep `localhost`, which the healthcheck asks for. On a server, put a TLS proxy in front and set the proxy settings described in [`.env.example`](.env.example). `make down` stops the containers and keeps the data.
+
 ## Using the API
 
 The API takes a token that belongs to a Django user. Create both once:

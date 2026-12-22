@@ -1,4 +1,8 @@
+import os
+import subprocess
+import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -7,6 +11,30 @@ from django.utils import timezone
 from config import celery_app
 from webhooks import targets
 from webhooks.models import Delivery, Endpoint, Event
+
+SRC = Path(__file__).resolve().parent.parent / "src"
+# Off by default, so a fresh process must not inherit them from the test run.
+OPT_IN_VARIABLES = ("CSRF_TRUSTED_ORIGINS", "SECURE_COOKIES", "TRUST_X_FORWARDED_PROTO")
+
+
+@pytest.fixture
+def run_django() -> Callable[..., subprocess.CompletedProcess[str]]:
+    """Run code in a fresh interpreter, to see what settings and URLs decide at import."""
+
+    def run(code: str, **env: str) -> subprocess.CompletedProcess[str]:
+        inherited = {k: v for k, v in os.environ.items() if k not in OPT_IN_VARIABLES}
+        result = subprocess.run(
+            [sys.executable, "-c", f"import django\ndjango.setup()\n{code}"],
+            cwd=SRC,
+            env=inherited | {"DJANGO_SETTINGS_MODULE": "config.settings"} | env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+        return result
+
+    return run
 
 
 @pytest.fixture(autouse=True)

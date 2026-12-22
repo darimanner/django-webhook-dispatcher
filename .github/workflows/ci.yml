@@ -33,4 +33,5 @@ jobs:
       - run: make check
       - run: uv run --env-file .env.example python src/manage.py makemigrations --check
       - run: make test
+      - run: docker compose --profile app config --quiet
       - run: docker build .

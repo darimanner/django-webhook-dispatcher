@@ -1,0 +1,9 @@
+version: 1
+templates:
+  - name: default
+    source: builtin:default
+    version: 2.1.0
+    files:
+      .agents/permissions.yaml: 393dfd68c90722b82cee9e16cb22653380e8eb4f369842faeeb7ee1657417877
+      .agents/skills/agents-setup/SKILL.md: 97848f72cbc2efbf35a7bbc3acbb65bf25203dba2fdde35b2e6fd049b1a38b37
+      AGENTS.md: 2ac4100c41e50c07ec4e47c6ecca7b33bd4c982c834e82aa2f8417bd491f8694

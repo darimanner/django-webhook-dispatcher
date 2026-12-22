@@ -378,3 +378,4 @@ $RECYCLE.BIN/
 
 # Windows shortcuts
 *.lnk
+.agents/.state/

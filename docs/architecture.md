@@ -1,0 +1,29 @@
+# Architecture
+
+> Status: foundation only
+
+Implemented today: settings read from the environment (`src/config/settings.py`), the Django admin with no webhook models in it, the `GET /health/live` endpoint, a Celery app with no tasks, an empty `webhooks` app, PostgreSQL and Redis in Docker Compose, a Dockerfile, tests and CI. Everything about events and deliveries in these documents is planned.
+
+## Goal
+
+An internal producer posts an event, every subscribed endpoint gets a signed POST, failures are retried and every attempt is logged.
+
+- No accepted event is lost when Redis or a worker dies
+- The state and history of each delivery is visible in the admin and the API
+
+Out of scope:
+
+- Multi-tenancy: there is one trusted internal producer
+- Exactly-once delivery: delivery is at least once, receivers deduplicate by `webhook-id`
+- A hosted demo: demo mode (planned) is for whoever deploys the project
+
+## Planned shape
+
+The API stores an event and one delivery per subscribed endpoint in PostgreSQL. Celery carries only delivery ids: a worker claims the row, sends the request and records the attempt. Celery beat picks up rows that are due, so a lost message delays a delivery and does not lose it.
+
+## Documents
+
+- [Project structure](architecture/structure.md): layout, dependency direction, design principles
+- [Delivery](architecture/delivery.md): data model, API, delivery flow, retries, signature, SSRF protection
+- [Testing](architecture/testing.md): what is tested and how
+- [Decision records](adr/README.md): why it is built this way

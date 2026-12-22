@@ -33,6 +33,7 @@ Input that PostgreSQL cannot store (NUL, a lone surrogate, a number that is not 
 ## Admin
 
 - Endpoints can be added and changed, not deleted. The URL and event types are checked as in the API. The secret is on no page: it is shown once, in a message, after adding an endpoint. Messages are kept in the session, so it never travels in a cookie. List URLs refuse to filter by it, so that someone who may only view endpoints cannot guess it from which rows come back
+- Users and groups are managed with Django's own admin, changed in `config/admin.py`: the user list refuses to filter by password hash or API token, and the confirmation of a user deletion does not name the token. Tokens have no admin page, because it would list every key; `manage.py drf_create_token` makes them
 - Events and deliveries are read-only, with attempts listed on the delivery page. Deliveries are filtered by status, endpoint and event type, and searched by event id
 - The redeliver action needs the `change_delivery` permission, reopens the finished deliveries of the selection and reports how many were still pending
 - Log lists count at most 10 000 rows, because an exact count reads the whole table. Older rows are reached by a filter or the search, and "select all" stops at the same 10 000

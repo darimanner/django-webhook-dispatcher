@@ -66,7 +66,7 @@ make check  # lint, format, type and OpenAPI schema checks
 
 ```
 src/
-  config/     settings, urls, celery app
+  config/     settings, urls, celery app, user admin
   webhooks/   webhook domain app
 tests/
 ```

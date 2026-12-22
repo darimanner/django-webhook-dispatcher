@@ -14,6 +14,7 @@
 - `Delivery.status` is `pending`, `succeeded` or `failed`
 - Unique: (event, endpoint) and (delivery, number)
 - `next_attempt_at` is set exactly when the status is `pending`, enforced by a check constraint and covered by a partial index
+- An index on `created_at` and `id` serves the newest-first list of deliveries, so an unfiltered page costs the same however long the log is
 - `completed_at` is set exactly when the status is not `pending`, also a check constraint
 - Deleting an event removes its deliveries and their attempts
 - Foreign keys to `Endpoint` are `PROTECT`, and the API has no delete for endpoints, only `is_active=false`, so the log survives
@@ -22,7 +23,7 @@
 
 Routes live under `/api/v1/`: token (or session) authentication, JSON only. The OpenAPI schema (`/api/schema/`) and Swagger UI (`/api/docs/`) are public.
 
-- `endpoints/`: list (cursor pagination, newest first), create, retrieve, patch
+- `endpoints/`: list (cursor pagination, newest first), create, retrieve, patch. A patch writes only the fields it was sent, so it cannot undo a concurrent switch-off
 - `events/`: create, retrieve. The body is `{"type": ..., "payload": {...}}`. With an `Idempotency-Key` header (1 to 255 characters), the same key and content returns the existing event (200) and different content returns 409. A payload is at most 256 KB as compact UTF-8 JSON and 100 levels deep
 - `deliveries/`: list (cursor pagination, newest first, filtered by status, endpoint, event), retrieve with attempts, `redeliver` (planned, 409 while pending)
 

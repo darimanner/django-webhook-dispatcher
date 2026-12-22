@@ -1,10 +1,12 @@
 import importlib
+import inspect
 import json
 import shlex
 import subprocess
 import time
 from collections.abc import Callable, Iterator, Sequence
 from io import StringIO
+from pathlib import Path
 
 import httpx
 import pytest
@@ -17,6 +19,7 @@ from pytest_django import Settings
 from rest_framework.authtoken.models import Token
 
 import config.urls
+from demo.views import verify
 from webhooks.models import Delivery, Endpoint
 from webhooks.sender import send
 from webhooks.signing import sign
@@ -116,6 +119,12 @@ def test_without_the_flag_the_receiver_is_not_found(client: Client, mode: str) -
 def test_without_the_flag_there_is_no_seed_command() -> None:
     with pytest.raises(CommandError):
         call_command("seed_demo")
+
+
+def test_the_readme_shows_the_receiver_code() -> None:
+    readme = (Path(__file__).parents[1] / "README.md").read_text()
+
+    assert inspect.getsource(verify) in readme
 
 
 @pytest.mark.parametrize(("mode", "status"), [("ok", 204), ("down", 503)])

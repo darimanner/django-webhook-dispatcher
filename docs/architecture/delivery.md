@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model, the API (without `redeliver`), flow step 1 and the URL shape check exist, everything else is planned.
+> Status: partially implemented. The data model, the API (without `redeliver`), flow step 1, the signature function and the URL shape check exist, everything else is planned.
 
 ## Data model
 
@@ -50,7 +50,7 @@ Beat sweeps due rows every 10 s, in batches. Duplicate task messages are harmles
 
 ## Signature
 
-[Standard Webhooks](https://www.standardwebhooks.com): headers `webhook-id` (the event id), `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256>` over `{id}.{timestamp}.{body}`. The secret is `whsec_<base64>` and only the create call returns it. It is stored in plain text because signing needs it; the admin does not show it.
+[Standard Webhooks](https://www.standardwebhooks.com): headers `webhook-id` (the event id), `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256>` over `{id}.{timestamp}.{body}`. The secret is `whsec_<base64>` and only the create call returns it. It is stored in plain text because signing needs it; the admin does not show it. See [ADR-0005](../adr/0005-standard-webhooks-signature.md).
 
 ## SSRF protection
 

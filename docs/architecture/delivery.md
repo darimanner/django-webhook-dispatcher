@@ -14,6 +14,7 @@
 - `Delivery.status` is `pending`, `succeeded` or `failed`
 - Unique: (event, endpoint) and (delivery, number)
 - `next_attempt_at` is set exactly when the status is `pending`, enforced by a check constraint and covered by a partial index
+- An index on `created_at` and `id` serves the newest-first list of deliveries, so an unfiltered page costs the same however long the log is
 - `completed_at` is set exactly when the status is not `pending`, also a check constraint
 - Deleting an event removes its deliveries and their attempts
 - Foreign keys to `Endpoint` are `PROTECT`, and the API has no delete for endpoints, only `is_active=false`, so the log survives

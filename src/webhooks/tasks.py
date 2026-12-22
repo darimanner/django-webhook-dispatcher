@@ -6,11 +6,12 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.utils import timezone
 
 from webhooks.sender import SendResult, send
-from webhooks.services.delivery import claim, record
-from webhooks.services.queue import DELIVER_TASK
+from webhooks.services.delivery import claim, due_ids, record
+from webhooks.services.queue import DELIVER_TASK, enqueue
 
 # Seconds. Must stay below the lease, or a second worker could send while this one still does.
 SOFT_TIME_LIMIT = 30
+SWEEP_BATCH = 500
 
 
 @shared_task(name=DELIVER_TASK, ignore_result=True, soft_time_limit=SOFT_TIME_LIMIT)
@@ -30,3 +31,11 @@ def deliver(delivery_id: str) -> None:
         )
     # If the limit hits here instead, nothing is stored and the lease brings the row back.
     record(delivery, result)
+
+
+@shared_task(name="webhooks.sweep", ignore_result=True)
+def sweep() -> int:
+    """Enqueue deliveries that are due: retries, lost messages and crashed workers' claims."""
+    ids = due_ids(SWEEP_BATCH)
+    enqueue(ids)
+    return len(ids)

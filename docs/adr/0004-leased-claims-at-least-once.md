@@ -32,6 +32,7 @@ A receiver sees a duplicate when:
 - Receivers have to deduplicate by `webhook-id`; one that does not will process some events twice
 - After a crash the delivery waits for the rest of the lease, up to a minute
 - A crashed attempt counts against the limit and leaves a gap in the log, because nobody was left to write it
+- Deliveries parked on inactive endpoints stay due, so every sweep scans them again; with a very large number of them the sweep gets slower
 - A success reported after the lease was taken over is logged but does not finish the delivery, so the event is sent again
 - Workers compare the lease with their own clocks, which must agree within the 30 s between the time limit and the lease
 

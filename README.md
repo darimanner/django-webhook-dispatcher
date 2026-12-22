@@ -2,7 +2,7 @@
 
 Outgoing webhook delivery service: accepts events, fans them out to subscribed endpoints and delivers them with retries via Celery.
 
-> Work in progress: events are signed, sent to every subscribed endpoint and logged, and a failed delivery gets a time for its next attempt. The sweep that sends due retries and recovers lost messages, and SSRF protection, are still to come.
+> Work in progress: events are signed, sent to every subscribed endpoint, retried on failure and logged, and nothing is lost when Redis or a worker dies. SSRF protection, the admin and manual redelivery are still to come.
 
 ## Stack
 
@@ -22,10 +22,11 @@ make migrate
 make run
 ```
 
-The Celery worker, which sends the requests, runs in a second terminal:
+The Celery worker, which sends the requests, and beat, which starts due retries, each run in their own terminal:
 
 ```bash
 make worker
+make beat   # exactly one
 ```
 
 ## Using the API

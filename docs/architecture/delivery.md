@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model, the API (without `redeliver`), the flow, the request, the signature, the retry schedule, the attempt limit and the URL shape check exist. The beat sweep, the address checks, the admin and demo mode are planned. Until the sweep exists nothing picks up a delivery whose retry is due or whose message was lost.
+> Status: partially implemented. The data model, the API (without `redeliver`), the flow, the request, the signature, the retry schedule, the attempt limit, the beat sweep and the URL shape check exist. The address checks, the admin and demo mode are planned.
 
 ## Data model
 
@@ -39,7 +39,15 @@ The admin (planned) shows the same delivery log, read-only, with a redeliver act
 5. It always logs the attempt, but changes the delivery only if `attempt_count` still equals the claimed number, so a late worker cannot overwrite a newer outcome.
 6. A crashed worker needs no special status: the lease runs out and the row is due again. If the crash took the last attempt, the next claim marks the row `failed` and sends nothing; if that worker was only slow and still reports a success, the row becomes `succeeded` after all. A crashed attempt is counted but not logged, so the log can hold fewer attempts than `attempt_count`.
 
-Beat sweeps due rows every 10 s, in batches (planned). Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md), and [ADR-0004](../adr/0004-leased-claims-at-least-once.md) for when a receiver gets an event twice.
+Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md), and [ADR-0004](../adr/0004-leased-claims-at-least-once.md) for when a receiver gets an event twice.
+
+## Sweep
+
+Every 10 s beat queues a sweep. It runs on the worker and queues up to 500 due deliveries of active endpoints, the longest overdue first. Retries, lost messages and claims of crashed workers all come back this way.
+
+- A sweep sends nothing and changes no row. It also queues deliveries with no attempts left, so that the claim can fail them
+- A sweep that waited 10 s behind other tasks is dropped, because the next one finds the same rows. While the worker is further behind than that, retries wait until it catches up
+- The worker and beat reconnect to Redis on their own, however long it was down. The pause between the worker's tries grows with the length of the outage
 
 ## Retries
 

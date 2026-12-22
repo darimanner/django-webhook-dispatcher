@@ -107,3 +107,5 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {
     "socket_connect_timeout": 1,
     "socket_timeout": 2,
 }
+# For the worker and beat: by default both exit for good after 100 failed reconnects.
+CELERY_BROKER_CONNECTION_MAX_RETRIES = None

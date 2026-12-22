@@ -1,7 +1,8 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from webhooks.models import Delivery, DeliveryAttempt, DeliveryStatus
@@ -10,6 +11,21 @@ from webhooks.sender import SendResult
 
 # How long a worker owns a claimed delivery. Must outlast the task's soft time limit.
 LEASE = timedelta(seconds=60)
+
+
+def _due(now: datetime) -> QuerySet[Delivery]:
+    return Delivery.objects.filter(
+        status=Delivery.Status.PENDING, next_attempt_at__lte=now, endpoint__is_active=True
+    )
+
+
+def due_ids(limit: int) -> list[UUID]:
+    """Return ids of deliveries waiting for a claim, the longest overdue first.
+
+    Deliveries with no attempts left are included, because only a claim can fail them.
+    """
+    due = _due(timezone.now()).order_by("next_attempt_at")
+    return list(due.values_list("pk", flat=True)[:limit])
 
 
 @transaction.atomic
@@ -21,15 +37,11 @@ def claim(delivery_id: UUID) -> Delivery | None:
     """
     now = timezone.now()
     delivery = (
+        _due(now)
         # of: locking the endpoint too would make workers skip its other deliveries.
-        Delivery.objects.select_for_update(skip_locked=True, of=("self",))
+        .select_for_update(skip_locked=True, of=("self",))
         .select_related("event", "endpoint")
-        .filter(
-            pk=delivery_id,
-            status=Delivery.Status.PENDING,
-            next_attempt_at__lte=now,
-            endpoint__is_active=True,
-        )
+        .filter(pk=delivery_id)
         .first()
     )
     if delivery is None:

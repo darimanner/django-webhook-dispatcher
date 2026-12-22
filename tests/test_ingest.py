@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from webhooks.models import Delivery, Endpoint, Event
 from webhooks.services.ingest import IdempotencyConflict, ingest_event
+from webhooks.services.queue import DELIVER_TASK
 
 PAYLOAD = {"order": 1}
 
@@ -36,6 +37,21 @@ def test_event_fans_out_to_active_endpoints_subscribed_to_the_exact_type(
         assert delivery.attempt_count == 0
         assert delivery.next_attempt_at is not None
         assert before <= delivery.next_attempt_at <= timezone.now()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_every_new_delivery_is_enqueued_and_a_replay_enqueues_nothing(
+    make_endpoint: Callable[..., Endpoint], published: list[tuple[str, list[str]]]
+) -> None:
+    make_endpoint()
+    make_endpoint()
+
+    event, _ = ingest_event(event_type="order.created", payload=PAYLOAD, idempotency_key="k1")
+    ingest_event(event_type="order.created", payload=PAYLOAD, idempotency_key="k1")
+
+    assert sorted(published) == sorted(
+        (DELIVER_TASK, [str(delivery.pk)]) for delivery in event.deliveries.all()
+    )
 
 
 @pytest.mark.django_db

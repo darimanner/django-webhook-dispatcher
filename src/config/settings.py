@@ -97,3 +97,11 @@ WEBHOOKS_TRUSTED_HOSTS = env.list("WEBHOOKS_TRUSTED_HOSTS", default=[])
 
 CELERY_BROKER_URL = env("REDIS_URL")
 CELERY_TASK_ACKS_LATE = True
+# Publishing happens inside a request, so with the broker down it must give up within seconds.
+# Each option stops another wait: reconnects, a host that drops packets, a server that hangs.
+CELERY_TASK_PUBLISH_RETRY = False
+CELERY_BROKER_TRANSPORT_OPTIONS = {
+    "max_retries": 0,
+    "socket_connect_timeout": 1,
+    "socket_timeout": 2,
+}

@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model, the API (without `redeliver`), flow step 1 and the URL shape check exist. The claim, the signed request and the attempt log are written, but no task calls them yet. Everything else is planned.
+> Status: partially implemented. The data model, the API (without `redeliver`), the flow, the request, the signature and the URL shape check exist. Retries, the attempt limit, the beat sweep, the address checks, the admin and demo mode are planned. Until retries exist the first failed attempt fails the delivery, and until the sweep exists nothing picks up a delivery whose message was lost.
 
 ## Data model
 
@@ -33,13 +33,13 @@ The admin (planned) shows the same delivery log, read-only, with a redeliver act
 ## Flow
 
 1. `POST /api/v1/events/` stores the event and one delivery per active subscribed endpoint in one transaction. A repeated idempotency key creates nothing ([ADR-0003](../adr/0003-idempotent-event-ingest.md)).
-2. `on_commit(robust=True)` enqueues each delivery. If the broker is down the request still succeeds.
+2. `on_commit(robust=True)` publishes one task per delivery. If the broker is down the request still succeeds, at most about 2 s later: publishing is not retried, and after the first failure the remaining deliveries are left to the sweep.
 3. The worker claims the row with `SELECT ... FOR UPDATE SKIP LOCKED`, only if it is pending, due and its endpoint is active. It increments `attempt_count`, moves `next_attempt_at` one lease (60 s) ahead and commits.
-4. It sends the request outside any transaction. The task's soft time limit (30 s) is shorter than the lease.
+4. It sends the request outside any transaction. The task's soft time limit (30 s) is shorter than the lease; hitting it is a failed attempt.
 5. It always logs the attempt, but changes the delivery only if `attempt_count` still equals the claimed number, so a late worker cannot overwrite a newer outcome.
-6. A crashed worker needs no special status: the lease runs out and the row is due again. A row claimed with no attempts left becomes `failed`.
+6. A crashed worker needs no special status: the lease runs out and the row is due again. A row claimed with no attempts left becomes `failed` (planned).
 
-Beat sweeps due rows every 10 s, in batches. Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md), and [ADR-0004](../adr/0004-leased-claims-at-least-once.md) for when a receiver gets an event twice.
+Beat sweeps due rows every 10 s, in batches (planned). Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md), and [ADR-0004](../adr/0004-leased-claims-at-least-once.md) for when a receiver gets an event twice.
 
 ## Retries
 

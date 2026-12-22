@@ -2,7 +2,7 @@
 
 Outgoing webhook delivery service: accepts events, fans them out to subscribed endpoints and delivers them with retries via Celery.
 
-> Work in progress: the API accepts endpoints and events and shows the delivery log, nothing is delivered yet.
+> Work in progress: events are signed, sent to every subscribed endpoint once and logged. Retries, the sweep that recovers lost messages and SSRF protection are still to come.
 
 ## Stack
 
@@ -22,7 +22,7 @@ make migrate
 make run
 ```
 
-Celery worker:
+The Celery worker, which sends the requests, runs in a second terminal:
 
 ```bash
 make worker
@@ -47,7 +47,7 @@ curl -i http://127.0.0.1:8000/api/v1/events/ \
   -d '{"type": "order.created", "payload": {"order": 1001}}'
 ```
 
-The first call answers 201, the same call again 200 with the same event, and another body under that key 409. Endpoints that receive events are managed at `/api/v1/endpoints/`; the signing secret is in the create response and nowhere else. `/api/v1/deliveries/` shows what is queued for whom, filtered by `status`, `endpoint` and `event`.
+The first call answers 201, the same call again 200 with the same event, and another body under that key 409. Endpoints that receive events are managed at `/api/v1/endpoints/`; the signing secret is in the create response and nowhere else. `/api/v1/deliveries/` shows what was sent or is queued for whom, filtered by `status`, `endpoint` and `event`, and `/api/v1/deliveries/<id>/` adds the attempts.
 
 Swagger UI is at [http://127.0.0.1:8000/api/docs/](http://127.0.0.1:8000/api/docs/) and the OpenAPI schema at `/api/schema/`. Both are public, every `/api/v1/` route needs authentication.
 
@@ -69,7 +69,7 @@ tests/
 
 ## Documentation
 
-[Architecture](docs/architecture.md) and [decision records](docs/adr/README.md). Most of the design is planned, each page says what exists.
+[Architecture](docs/architecture.md) and [decision records](docs/adr/README.md). Part of the design is still planned, each page says what exists.
 
 ## Coding agents
 

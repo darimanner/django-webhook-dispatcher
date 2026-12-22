@@ -4,9 +4,11 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from kombu.exceptions import OperationalError
 from rest_framework.test import APIClient
 
-from webhooks.models import Endpoint, Event
+from config import celery_app
+from webhooks.models import Delivery, Endpoint, Event
 
 LIST_URL = "/api/v1/events/"
 NEW_EVENT = {"type": "order.created", "payload": {"order": 1}}
@@ -47,6 +49,27 @@ def test_event_is_created_then_retrieved(
     assert created.data["type"] == "order.created"
     assert created.data["payload"] == {"order": 1}
     assert api.get(detail_url(event.pk)).data == created.data
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("error", [OperationalError("no broker"), RuntimeError("unexpected")])
+def test_event_is_accepted_when_publishing_fails(
+    api: APIClient,
+    make_endpoint: Callable[..., Endpoint],
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+) -> None:
+    make_endpoint()
+
+    def fail(name: str, args: list[str]) -> None:
+        raise error
+
+    monkeypatch.setattr(celery_app, "send_task", fail)
+
+    assert post(api, NEW_EVENT).status_code == 201
+    delivery = Delivery.objects.get()
+    assert delivery.status == Delivery.Status.PENDING
+    assert delivery.attempt_count == 0
 
 
 def test_events_have_no_list_update_or_delete(

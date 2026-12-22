@@ -4,7 +4,20 @@ from typing import Any
 import pytest
 from django.utils import timezone
 
+from config import celery_app
 from webhooks.models import Delivery, Endpoint, Event
+
+
+@pytest.fixture(autouse=True)
+def published(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, list[str]]]:
+    """Task messages, as (name, args). They are kept here, so no test needs a broker."""
+    messages: list[tuple[str, list[str]]] = []
+
+    def send_task(name: str, args: list[str]) -> None:
+        messages.append((name, args))
+
+    monkeypatch.setattr(celery_app, "send_task", send_task)
+    return messages
 
 
 @pytest.fixture

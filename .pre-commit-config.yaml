@@ -31,3 +31,9 @@ repos:
         language: unsupported
         types: [python]
         pass_filenames: false
+      - id: openapi-schema
+        name: openapi schema
+        entry: uv run --env-file .env.example python src/manage.py spectacular --validate --fail-on-warn --file /dev/null
+        language: unsupported
+        types: [python]
+        pass_filenames: false

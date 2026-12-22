@@ -4,7 +4,13 @@ from typing import Any
 from rest_framework import serializers
 
 from webhooks import targets
-from webhooks.models import EVENT_TYPE_MAX_LENGTH, Endpoint, Event
+from webhooks.models import (
+    EVENT_TYPE_MAX_LENGTH,
+    Delivery,
+    DeliveryAttempt,
+    Endpoint,
+    Event,
+)
 
 PAYLOAD_MAX_BYTES = 256 * 1024
 PAYLOAD_MAX_DEPTH = 100
@@ -70,6 +76,42 @@ class EventSerializer(serializers.ModelSerializer[Event]):
 
 class IdempotencyKeySerializer(serializers.Serializer[None]):
     idempotency_key = serializers.CharField(max_length=255, required=False)
+
+
+class DeliveryAttemptSerializer(serializers.ModelSerializer[DeliveryAttempt]):
+    class Meta:
+        model = DeliveryAttempt
+        fields = [
+            "number",
+            "started_at",
+            "duration_ms",
+            "response_status",
+            "response_body",
+            "error",
+        ]
+
+
+class DeliverySerializer(serializers.ModelSerializer[Delivery]):
+    class Meta:
+        model = Delivery
+        fields = [
+            "id",
+            "event",
+            "endpoint",
+            "status",
+            "attempt_count",
+            "max_attempts",
+            "next_attempt_at",
+            "completed_at",
+            "created_at",
+        ]
+
+
+class DeliveryDetailSerializer(DeliverySerializer):
+    attempts = DeliveryAttemptSerializer(many=True, read_only=True)
+
+    class Meta(DeliverySerializer.Meta):
+        fields = [*DeliverySerializer.Meta.fields, "attempts"]
 
 
 def _check_storable(payload: dict[str, Any]) -> None:

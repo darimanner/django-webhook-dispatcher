@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model, the endpoint and event routes, flow step 1 and the URL shape check exist, everything else is planned.
+> Status: partially implemented. The data model, the API (without `redeliver`), flow step 1 and the URL shape check exist, everything else is planned.
 
 ## Data model
 
@@ -20,15 +20,15 @@
 
 ## API
 
-Routes live under `/api/v1/`: token (or session) authentication, JSON only, OpenAPI schema with Swagger UI (planned).
+Routes live under `/api/v1/`: token (or session) authentication, JSON only. The OpenAPI schema (`/api/schema/`) and Swagger UI (`/api/docs/`) are public.
 
 - `endpoints/`: list (cursor pagination, newest first), create, retrieve, patch
 - `events/`: create, retrieve. The body is `{"type": ..., "payload": {...}}`. With an `Idempotency-Key` header (1 to 255 characters), the same key and content returns the existing event (200) and different content returns 409. A payload is at most 256 KB as compact UTF-8 JSON and 100 levels deep
-- `deliveries/` (planned): list (filtered by status, endpoint, event), retrieve with attempts, `redeliver` (409 while pending)
+- `deliveries/`: list (cursor pagination, newest first, filtered by status, endpoint, event), retrieve with attempts, `redeliver` (planned, 409 while pending)
 
 Input that PostgreSQL cannot store (NUL, a lone surrogate, a number that is not finite) is a 400.
 
-The admin shows the same delivery log, read-only, with a redeliver action.
+The admin (planned) shows the same delivery log, read-only, with a redeliver action.
 
 ## Flow
 

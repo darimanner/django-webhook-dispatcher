@@ -2,7 +2,7 @@
 
 Outgoing webhook delivery service: accepts events, fans them out to subscribed endpoints and delivers them with retries via Celery.
 
-> Work in progress: the API accepts endpoints and events, nothing is delivered yet.
+> Work in progress: the API accepts endpoints and events and shows the delivery log, nothing is delivered yet.
 
 ## Stack
 
@@ -47,13 +47,15 @@ curl -i http://127.0.0.1:8000/api/v1/events/ \
   -d '{"type": "order.created", "payload": {"order": 1001}}'
 ```
 
-The first call answers 201, the same call again 200 with the same event, and another body under that key 409. Endpoints that receive events are managed at `/api/v1/endpoints/`; the signing secret is in the create response and nowhere else.
+The first call answers 201, the same call again 200 with the same event, and another body under that key 409. Endpoints that receive events are managed at `/api/v1/endpoints/`; the signing secret is in the create response and nowhere else. `/api/v1/deliveries/` shows what is queued for whom, filtered by `status`, `endpoint` and `event`.
+
+Swagger UI is at [http://127.0.0.1:8000/api/docs/](http://127.0.0.1:8000/api/docs/) and the OpenAPI schema at `/api/schema/`. Both are public, every `/api/v1/` route needs authentication.
 
 ## Development
 
 ```bash
 make test   # needs make up
-make check  # lint, format and type checks
+make check  # lint, format, type and OpenAPI schema checks
 ```
 
 ## Layout

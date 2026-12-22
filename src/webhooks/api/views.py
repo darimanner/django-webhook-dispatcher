@@ -1,19 +1,25 @@
 from typing import Any
 
+from django.db.models import Prefetch, QuerySet
+from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.viewsets import GenericViewSet
+from rest_framework.viewsets import GenericViewSet, ReadOnlyModelViewSet
 
 from webhooks.api.pagination import NewestFirstPagination
 from webhooks.api.serializers import (
+    DeliveryDetailSerializer,
+    DeliverySerializer,
     EndpointCreatedSerializer,
     EndpointSerializer,
     EventSerializer,
     IdempotencyKeySerializer,
 )
-from webhooks.models import Endpoint, Event
+from webhooks.models import Delivery, DeliveryAttempt, Endpoint, Event
 from webhooks.services.ingest import IdempotencyConflict, ingest_event
 
 
@@ -41,6 +47,22 @@ class EventViewSet(mixins.RetrieveModelMixin, GenericViewSet[Event]):
     queryset = Event.objects.all()
     serializer_class = EventSerializer
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "Idempotency-Key",
+                {"type": "string", "minLength": 1, "maxLength": 255},
+                OpenApiParameter.HEADER,
+                description="Repeating a request with the same key creates nothing.",
+            )
+        ],
+        responses={
+            200: EventSerializer,
+            201: EventSerializer,
+            400: OpenApiTypes.OBJECT,
+            409: OpenApiTypes.OBJECT,
+        },
+    )
     def create(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         key = _idempotency_key(request)
         serializer = self.get_serializer(data=request.data)
@@ -57,6 +79,23 @@ class EventViewSet(mixins.RetrieveModelMixin, GenericViewSet[Event]):
             self.get_serializer(event).data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
+
+
+class DeliveryViewSet(ReadOnlyModelViewSet[Delivery]):
+    queryset = Delivery.objects.all()
+    pagination_class = NewestFirstPagination
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["status", "endpoint", "event"]
+
+    def get_queryset(self) -> QuerySet[Delivery]:
+        queryset = super().get_queryset()
+        if self.action != "retrieve":
+            return queryset
+        attempts = DeliveryAttempt.objects.order_by("number")
+        return queryset.prefetch_related(Prefetch("attempts", queryset=attempts))
+
+    def get_serializer_class(self) -> type[DeliverySerializer]:
+        return DeliveryDetailSerializer if self.action == "retrieve" else DeliverySerializer
 
 
 def _idempotency_key(request: Request) -> str | None:

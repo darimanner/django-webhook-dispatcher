@@ -123,9 +123,13 @@ def test_ipv4_is_preferred(monkeypatch: pytest.MonkeyPatch) -> None:
     assert resolve("example.com", 443) == "8.8.8.8"
 
 
-# Not patched: the system resolver reads these as numbers, without a DNS query.
 @pytest.mark.parametrize("host", ["127.1", "2130706433", "0x7f.1", "::ffff:127.0.0.1"])
-def test_unusual_spelling_is_judged_by_its_address(host: str) -> None:
+def test_unusual_spelling_is_judged_by_its_address(
+    host: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The real resolver reads these as numbers, without a DNS query.
+    monkeypatch.setattr(targets, "getaddrinfo", socket.getaddrinfo)
+
     with pytest.raises(UnsafeTarget):
         resolve(host, 443)
 

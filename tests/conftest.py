@@ -5,6 +5,7 @@ import pytest
 from django.utils import timezone
 
 from config import celery_app
+from webhooks import targets
 from webhooks.models import Delivery, Endpoint, Event
 
 
@@ -18,6 +19,19 @@ def published(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, list[str]]]:
 
     monkeypatch.setattr(celery_app, "send_task", send_task)
     return messages
+
+
+@pytest.fixture(autouse=True)
+def lookups(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
+    """Lookups made, as (host, port). Every host gets one public address, so no test needs DNS."""
+    made: list[tuple[str, int]] = []
+
+    def getaddrinfo(host: str, port: int, *, type: int) -> list[tuple[object, ...]]:
+        made.append((host, port))
+        return [(0, type, 0, "", ("8.8.8.8", port))]
+
+    monkeypatch.setattr(targets, "getaddrinfo", getaddrinfo)
+    return made
 
 
 @pytest.fixture

@@ -92,7 +92,7 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
-# Exact hostnames that may be called over http, for internal and demo receivers.
+# Exact hostnames that may use http and private addresses, for internal and demo receivers.
 WEBHOOKS_TRUSTED_HOSTS = env.list("WEBHOOKS_TRUSTED_HOSTS", default=[])
 # Delay after the first failed attempt; each later one is four times longer, up to 12 h.
 WEBHOOKS_RETRY_BASE_SECONDS = env.int("WEBHOOKS_RETRY_BASE_SECONDS", default=30)

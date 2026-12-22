@@ -22,3 +22,4 @@ See [template.md](template.md). An ADR is short: 1 page, 2 at most.
 - [0003 - Idempotent event ingest](0003-idempotent-event-ingest.md)
 - [0004 - Leased claims, delivery at least once](0004-leased-claims-at-least-once.md)
 - [0005 - Standard Webhooks signature](0005-standard-webhooks-signature.md)
+- [0006 - Deliveries pinned to a checked address](0006-ssrf-pinned-addresses.md)

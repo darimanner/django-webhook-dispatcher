@@ -2,7 +2,7 @@
 
 Outgoing webhook delivery service: accepts events, fans them out to subscribed endpoints and delivers them with retries via Celery.
 
-> Work in progress: events are signed, sent to every subscribed endpoint, retried on failure and logged, and nothing is lost when Redis or a worker dies. SSRF protection, the admin and manual redelivery are still to come.
+> Work in progress: events are signed, sent to every subscribed endpoint, retried on failure and logged, and nothing is lost when Redis or a worker dies. Endpoints outside the public internet are refused unless their host is listed in `WEBHOOKS_TRUSTED_HOSTS`. The admin and manual redelivery are still to come.
 
 ## Stack
 

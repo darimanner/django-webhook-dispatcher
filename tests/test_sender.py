@@ -1,6 +1,7 @@
 import gzip
 import json
 import logging
+import socket
 import time
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -10,8 +11,9 @@ import httpx
 import pytest
 from celery.exceptions import SoftTimeLimitExceeded
 from django.utils import timezone
+from pytest_django import Settings
 
-from webhooks import sender
+from webhooks import sender, targets
 from webhooks.models import Delivery, Endpoint, Event
 from webhooks.sender import ERROR_LIMIT, RESPONSE_BODY_LIMIT, send
 from webhooks.signing import sign
@@ -41,7 +43,8 @@ def test_request_is_signed_over_the_exact_bytes_sent(
     [request] = requests
     event = delivery.event
     assert request.method == "POST"
-    assert request.url == delivery.endpoint.url
+    assert request.url == "https://8.8.8.8/hook"
+    assert request.headers["host"] == "example.com"
     assert request.headers["content-type"] == "application/json"
     assert json.loads(request.content) == {
         "type": event.type,
@@ -76,7 +79,7 @@ def test_redirect_is_never_followed(make_delivery: Callable[..., Delivery], loca
     hosts: list[str] = []
 
     def redirect(request: httpx.Request) -> httpx.Response:
-        hosts.append(request.url.host)
+        hosts.append(request.headers["host"])
         return httpx.Response(302, content=iter([]), headers={"location": location})
 
     result = send(make_delivery(), transport=httpx.MockTransport(redirect))
@@ -128,12 +131,146 @@ def test_error_text_is_bounded(make_delivery: Callable[..., Delivery]) -> None:
     ],
 )
 def test_unusable_url_is_a_result(
-    make_delivery: Callable[..., Delivery], make_endpoint: Callable[..., Endpoint], url: str
+    make_delivery: Callable[..., Delivery],
+    make_endpoint: Callable[..., Endpoint],
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
 ) -> None:
+    # The real resolver, which refuses the long label before any DNS query.
+    monkeypatch.setattr(targets, "getaddrinfo", socket.getaddrinfo)
+
     result = send(make_delivery(endpoint=make_endpoint(url=url)))
 
     assert result.response_status is None
     assert result.error
+
+
+@pytest.mark.parametrize(
+    ("url", "host_header", "name", "port"),
+    [
+        ("https://example.com/hook?a=1", "example.com", "example.com", 443),
+        ("https://example.com:443/hook", "example.com", "example.com", 443),
+        ("https://EXAMPLE.com:8443/hook", "example.com:8443", "example.com", 8443),
+        ("https://b\u00fccher.example/hook", "xn--bcher-kva.example", "xn--bcher-kva.example", 443),
+    ],
+)
+def test_request_goes_to_the_checked_address_under_the_original_name(
+    make_delivery: Callable[..., Delivery],
+    make_endpoint: Callable[..., Endpoint],
+    lookups: list[tuple[str, int]],
+    url: str,
+    host_header: str,
+    name: str,
+    port: int,
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, content=iter([]))
+
+    result = send(
+        make_delivery(endpoint=make_endpoint(url=url)), transport=httpx.MockTransport(receive)
+    )
+
+    assert result.ok
+    [request] = requests
+    assert request.url.host == "8.8.8.8"
+    assert request.url.raw_path == httpx.URL(url).raw_path
+    assert (request.url.port or 443) == port
+    assert request.headers.get_list("host") == [host_header]
+    # The certificate is verified against this name.
+    assert request.extensions["sni_hostname"] == name
+    # One lookup, of the same name: a second one could get another answer.
+    assert lookups == [(name, port)]
+
+
+def test_ipv6_address_is_bracketed(
+    make_delivery: Callable[..., Delivery], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        targets, "getaddrinfo", lambda *args, **kwargs: [(0, 0, 0, "", ("2606:4700::1111", 443))]
+    )
+    urls: list[str] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        urls.append(str(request.url))
+        return httpx.Response(200, content=iter([]))
+
+    send(make_delivery(), transport=httpx.MockTransport(receive))
+
+    assert urls == ["https://[2606:4700::1111]/hook"]
+
+
+def refuse_to_send(request: httpx.Request) -> httpx.Response:
+    raise AssertionError(f"sent to {request.url}")
+
+
+def test_unsafe_address_is_a_failed_attempt_that_does_not_name_it(
+    make_delivery: Callable[..., Delivery], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        targets, "getaddrinfo", lambda *args, **kwargs: [(0, 0, 0, "", ("10.1.2.3", 443))]
+    )
+
+    result = send(make_delivery(), transport=httpx.MockTransport(refuse_to_send))
+
+    assert result.response_status is None
+    assert result.error.startswith("UnsafeTarget: example.com ")
+    assert "10.1.2.3" not in result.error
+
+
+def test_failed_lookup_is_a_failed_attempt(
+    make_delivery: Callable[..., Delivery], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def getaddrinfo(*args: object, **kwargs: object) -> None:
+        raise socket.gaierror(socket.EAI_NONAME, "unknown name")
+
+    monkeypatch.setattr(targets, "getaddrinfo", getaddrinfo)
+
+    result = send(make_delivery(), transport=httpx.MockTransport(refuse_to_send))
+
+    assert result.response_status is None
+    assert "unknown name" in result.error
+
+
+def test_stored_url_is_validated_again(
+    make_delivery: Callable[..., Delivery],
+    make_endpoint: Callable[..., Endpoint],
+    lookups: list[tuple[str, int]],
+) -> None:
+    # Such a row may come from the shell, or from a time when its host was trusted.
+    endpoint = make_endpoint(url="http://web/hook")
+
+    result = send(make_delivery(endpoint=endpoint), transport=httpx.MockTransport(refuse_to_send))
+
+    assert result.error == "UnsafeTarget: The URL must use https."
+    assert lookups == []
+
+
+@pytest.mark.parametrize("url", ["http://web:8000/hook", "https://WEB/hook"])
+def test_trusted_host_is_called_by_name(
+    make_delivery: Callable[..., Delivery],
+    make_endpoint: Callable[..., Endpoint],
+    lookups: list[tuple[str, int]],
+    settings: Settings,
+    url: str,
+) -> None:
+    settings.WEBHOOKS_TRUSTED_HOSTS = ["Web"]
+    requests: list[httpx.Request] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, content=iter([]))
+
+    result = send(
+        make_delivery(endpoint=make_endpoint(url=url)), transport=httpx.MockTransport(receive)
+    )
+
+    assert result.ok
+    assert requests[0].url == httpx.URL(url)
+    assert "sni_hostname" not in requests[0].extensions
+    assert lookups == []
 
 
 def test_programming_error_is_not_hidden(make_delivery: Callable[..., Delivery]) -> None:
@@ -223,7 +360,10 @@ def test_proxy_environment_is_ignored_and_the_url_is_not_logged(
     make_endpoint: Callable[..., Endpoint],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    settings: Settings,
 ) -> None:
+    settings.WEBHOOKS_TRUSTED_HOSTS = ["127.0.0.1"]
+
     class Receiver(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             self.rfile.read(int(self.headers["content-length"]))

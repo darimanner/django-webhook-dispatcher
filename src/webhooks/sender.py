@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from webhooks.models import Delivery
 from webhooks.signing import sign
+from webhooks.targets import UnsafeTarget, is_trusted, resolve, validate_url
 
 REQUEST_TIMEOUT = 10.0  # seconds, for each connect, write and read
 RESPONSE_BODY_LIMIT = 1024
@@ -56,6 +57,17 @@ def send(delivery: Delivery, *, transport: httpx.BaseTransport | None = None) ->
     error = ""
     started = time.monotonic()
     try:
+        # Again: the row may predate a settings change or come from the shell.
+        validate_url(endpoint.url)
+        url = httpx.URL(endpoint.url)
+        extensions = {}
+        if not is_trusted(url.host):
+            # The encoded name, so that what is checked is exactly what httpx would have called.
+            host = url.raw_host.decode()
+            headers["host"] = url.netloc.decode()
+            extensions["sni_hostname"] = host
+            # Connecting by name would look it up again, and DNS could answer differently.
+            url = url.copy_with(host=resolve(host, url.port or 443))
         with (
             httpx.Client(
                 transport=transport,
@@ -63,7 +75,9 @@ def send(delivery: Delivery, *, transport: httpx.BaseTransport | None = None) ->
                 trust_env=False,
                 follow_redirects=False,
             ) as client,
-            client.stream("POST", endpoint.url, content=body, headers=headers) as response,
+            client.stream(
+                "POST", url, content=body, headers=headers, extensions=extensions
+            ) as response,
         ):
             status = response.status_code
             # Each byte of a dripping body restarts the read timeout, so the whole body has its own.
@@ -74,8 +88,10 @@ def send(delivery: Delivery, *, transport: httpx.BaseTransport | None = None) ->
                 if len(prefix) >= RESPONSE_BODY_LIMIT or time.monotonic() >= deadline:
                     break
     except Exception as exc:
-        # UnicodeError: the resolver raises it for a host label that is empty or too long.
-        expected = isinstance(exc, httpx.HTTPError | httpx.InvalidURL | UnicodeError)
+        # OSError is a failed lookup, UnicodeError a host label that is empty or too long.
+        expected = isinstance(
+            exc, UnsafeTarget | OSError | UnicodeError | httpx.HTTPError | httpx.InvalidURL
+        )
         # The receiver has answered once the status is known, so then not even the caller's
         # time limit, which can interrupt a read, may turn the answer into a failure.
         if status is None and not expected:

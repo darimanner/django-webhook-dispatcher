@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model, the API (without `redeliver`), the flow, the request, the signature, the retry schedule, the attempt limit, the beat sweep and the URL shape check exist. The address checks, the admin and demo mode are planned.
+> Status: partially implemented. The data model, the API (without `redeliver`), the flow, the request, the signature, the retry schedule, the attempt limit, the beat sweep and the SSRF protection exist. The admin and demo mode are planned.
 
 ## Data model
 
@@ -63,7 +63,7 @@ A `POST` with the compact UTF-8 JSON body `{"type", "timestamp", "data"}`, where
 
 - Connect, write and each read may take 10 s; the task's time limits bound the whole attempt
 - Only the first 1 KB of the response is read, without decompression, and no new read starts after 10 s, then the connection is closed. The status line decides the outcome, even if the body breaks off or the time limit hits while it is read
-- Connect, TLS, timeout, protocol and URL errors fail the attempt, and `error` says why
+- DNS, connect, TLS, timeout, protocol and URL errors fail the attempt, and `error` says why
 - Logs never contain the secret or a full target URL, whose query string may hold a token
 
 ## Signature
@@ -73,9 +73,10 @@ A `POST` with the compact UTF-8 JSON body `{"type", "timestamp", "data"}`, where
 ## SSRF protection
 
 - https only, no credentials in the URL, redirects off, proxy environment variables ignored
-- The host is resolved and rejected if any address is not globally routable, is multicast or is NAT64 (`64:ff9b::/96`)
-- The connection goes to the checked address, while `Host` and SNI keep the name, which closes DNS rebinding
-- The full check runs at send time; create and patch also validate the URL shape
+- The host is resolved once per attempt and refused if any of its addresses is not globally routable or is multicast. IPv6 must also be inside `2000::/3`, which leaves out the forms that wrap an IPv4 address, such as mapped and NAT64 ones
+- The connection goes to the checked address, IPv4 if there is one, while `Host` and the certificate check keep the name. This closes DNS rebinding ([ADR-0006](../adr/0006-ssrf-pinned-addresses.md))
+- The full check runs at send time; create and patch only validate the URL shape
+- A refused target is a failed attempt and is retried like any other. The error names the host but not the address
 - `WEBHOOKS_TRUSTED_HOSTS` (empty by default) lists exact hostnames exempt from the https and address checks, for internal and demo receivers
 
 ## Demo mode

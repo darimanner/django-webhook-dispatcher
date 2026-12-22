@@ -6,7 +6,7 @@
 
 ```
 src/
-  config/       settings, urls (admin, health, API, schema and docs), celery app
+  config/       settings, urls (admin, health, API, schema and docs), celery app, changes to the admin of users and tokens
   webhooks/     the domain app
     models.py
     api/        serializers, views, urls

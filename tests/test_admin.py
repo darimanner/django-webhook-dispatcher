@@ -1,17 +1,23 @@
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
+from django.contrib.admin.sites import site
 from django.contrib.auth.models import Permission, User
 from django.db import connection
-from django.test import Client
+from django.db.models import Model
+from django.test import Client, RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.authtoken.models import Token
 
 from webhooks import admin
 from webhooks.models import Delivery, DeliveryAttempt, Endpoint, Event
+
+# What no list URL may filter by.
+SECRET_FIELDS = {(Endpoint, "secret"), (User, "password"), (Token, "key")}
 
 FINISHED: dict[str, Any] = {
     "status": "failed",
@@ -148,6 +154,133 @@ def test_endpoint_list_still_accepts_other_lookups(
 
     assert listed(viewer_client, "endpoint", is_active__exact="1") == {active.pk}
     assert listed(viewer_client, "endpoint", url__startswith="https://one") == {active.pk}
+
+
+PASSWORD = "correct-horse-battery-staple"
+
+
+@pytest.fixture
+def token(db: None) -> Token:
+    return Token.objects.create(user=User.objects.create_user("producer", password=PASSWORD))
+
+
+@pytest.mark.parametrize(
+    ("model", "lookup"),
+    [
+        ("user", "auth_token"),
+        ("user", "auth_token__key"),
+        ("user", "auth_token__key__startswith"),
+        ("user", "auth_token__pk__startswith"),
+        ("user", "groups__user__auth_token__key__startswith"),
+        ("user", "logentry__user__auth_token__key__startswith"),
+        ("user", "password__startswith"),
+        ("user", "groups__user__password__startswith"),
+        ("group", "user__auth_token__key__startswith"),
+        ("group", "user__password__startswith"),
+    ],
+)
+def test_token_and_password_cannot_be_probed_through_a_list_url(
+    viewer_client: Client, token: Token, model: str, lookup: str
+) -> None:
+    response = viewer_client.get(reverse(f"admin:auth_{model}_changelist"), {lookup: "a"})
+
+    assert response.status_code == 400
+
+
+def test_no_user_page_ordering_or_search_shows_a_token_or_a_password_hash(
+    viewer_client: Client, token: Token
+) -> None:
+    user = token.user
+    users = reverse("admin:auth_user_changelist")
+    pages = [
+        reverse("admin:index"),
+        reverse("admin:auth_group_changelist"),
+        reverse("admin:auth_user_change", args=[user.pk]),
+        reverse("admin:auth_user_history", args=[user.pk]),
+        users,
+        *(f"{users}?o={sign}{column}" for column in range(7) for sign in ("", "-")),
+    ]
+
+    for page in pages:
+        response = viewer_client.get(page)
+        assert response.status_code == 200
+        content = response.content.decode()
+        assert token.key not in content
+        assert user.password not in content
+        if "?o=" in page:
+            order = str(response.context["cl"].queryset.query.order_by)
+            assert "password" not in order and "auth_token" not in order
+    assert viewer_client.get(users, {"q": token.key}).context["cl"].result_count == 0
+
+
+def test_tokens_have_no_admin_page(admin_client: Client) -> None:
+    assert admin_client.get("/admin/authtoken/tokenproxy/").status_code == 404
+
+
+def test_deleting_users_does_not_show_their_tokens(admin_client: Client, token: Token) -> None:
+    # The confirmation names everything that goes with a user, and a token's name is its key.
+    one = admin_client.get(reverse("admin:auth_user_delete", args=[token.user.pk]))
+    selected = {"action": "delete_selected", "_selected_action": [token.user.pk], "index": 0}
+    many = admin_client.post(reverse("admin:auth_user_changelist"), selected)
+
+    for response in (one, many):
+        assert response.status_code == 200
+        assert "Token: " in response.content.decode()
+        assert token.key not in response.content.decode()
+
+
+def lookups_into_secrets(
+    model: type[Model], depth: int, path: tuple[str, ...] = ()
+) -> Iterator[str]:
+    """Every relation path from the model to a field that holds a secret."""
+    for field in model._meta.get_fields():
+        if (model._meta.concrete_model, field.name) in SECRET_FIELDS:
+            yield "__".join([*path, field.name])
+            if getattr(field, "primary_key", False):
+                yield "__".join([*path, "pk"])
+        related = field.related_model
+        if depth and isinstance(related, type):
+            yield from lookups_into_secrets(related, depth - 1, (*path, field.name))
+
+
+def test_no_registered_admin_can_be_filtered_by_a_secret() -> None:
+    # It walks whatever is registered, so a new admin is checked without being listed here.
+    request = RequestFactory().get("/")
+
+    accepted = [
+        f"{model.__name__}: {lookup}"
+        for model, model_admin in site._registry.items()
+        for lookup in lookups_into_secrets(model, 4)
+        if model_admin.lookup_allowed(f"{lookup}__startswith", "x", request)
+    ]
+
+    assert accepted == []
+
+
+def test_superuser_can_still_create_and_edit_users(admin_client: Client) -> None:
+    new_password = {"password1": PASSWORD, "password2": PASSWORD, "usable_password": "true"}
+    added = admin_client.post(reverse("admin:auth_user_add"), {"username": "ops"} | new_password)
+    assert added.status_code == 302
+    user = User.objects.get(username="ops")
+    assert user.check_password(PASSWORD)
+
+    edit = {
+        "username": "ops",
+        "first_name": "Olga",
+        "is_active": "on",
+        "date_joined_0": "2026-01-01",
+        "date_joined_1": "00:00:00",
+    }
+    change = reverse("admin:auth_user_change", args=[user.pk])
+    assert admin_client.post(change, edit).status_code == 302
+
+    other = {"password1": PASSWORD[::-1], "password2": PASSWORD[::-1], "usable_password": "true"}
+    password = reverse("admin:auth_user_password_change", args=[user.pk])
+    assert admin_client.post(password, other).status_code == 302
+
+    user.refresh_from_db()
+    assert user.first_name == "Olga"
+    assert user.check_password(PASSWORD[::-1])
 
 
 def test_endpoint_can_be_changed_without_showing_or_replacing_the_secret(

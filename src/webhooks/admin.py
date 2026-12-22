@@ -58,17 +58,27 @@ class EndpointForm(_ModelForm):
         return event_types
 
 
+class GuardedAdmin(_ModelAdmin):
+    """Refuses list URL filters that go through any of `hidden_lookups`.
+
+    Django lets a list be filtered by its own columns and a related primary key, so someone who
+    may only view it could guess a secret held there, one prefix at a time.
+    """
+
+    hidden_lookups: frozenset[str]
+
+    def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
+        if not self.hidden_lookups.isdisjoint(lookup.split(LOOKUP_SEP)):
+            return False
+        return super().lookup_allowed(lookup, value, request)
+
+
 @admin.register(Endpoint)
-class EndpointAdmin(_ModelAdmin):
+class EndpointAdmin(GuardedAdmin):
+    hidden_lookups = frozenset({"secret"})
     form = EndpointForm
     list_display = ["url", "description", "event_types", "is_active", "created_at"]
     ordering = ["-created_at", "-pk"]
-
-    def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
-        # A list URL may filter by any own column, so a viewer could guess the secret by prefix.
-        if "secret" in lookup.split(LOOKUP_SEP):
-            return False
-        return super().lookup_allowed(lookup, value, request)
 
     def has_delete_permission(self, request: HttpRequest, obj: object = None) -> bool:
         return False

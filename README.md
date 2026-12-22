@@ -74,7 +74,7 @@ api, admin, tasks  ->  services  ->  models
 
 ```
 src/
-  config/     settings, urls, celery app
+  config/     settings, urls, celery app, user admin
   webhooks/   the domain app
   demo/       opt-in demo receiver and seed command
 tests/

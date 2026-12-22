@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import admin
 from django.http import HttpRequest, JsonResponse
 from django.urls import include, path
@@ -15,3 +16,6 @@ urlpatterns = [
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema")),
     path("health/live", live),
 ]
+
+if settings.DEMO_ENABLED:
+    urlpatterns.append(path("demo/receiver/", include("demo.urls")))

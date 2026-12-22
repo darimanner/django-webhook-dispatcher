@@ -28,6 +28,18 @@ make worker
 make beat   # exactly one
 ```
 
+## Demo mode
+
+To watch the service work, with Docker, Compose and Make installed:
+
+```bash
+make demo
+```
+
+It builds and starts everything, creates an admin, an API token and three endpoints that point at a built-in receiver, and prints them with a `curl` command that posts an event. In the admin's delivery log the `ok` endpoint succeeds at once, `down` is retried with growing delays and `flaky` fails now and then until an attempt succeeds. The password and the token are printed only when they are created. `make down` stops everything and keeps the data.
+
+`make demo` sets `DEMO_ENABLED=true`, which adds a receiver that needs no authentication: never set it on an instance with real traffic.
+
 ## Running everything in Docker
 
 The `app` profile of Docker Compose builds the image, applies the migrations and starts the web server, the worker and one beat next to PostgreSQL and Redis:
@@ -80,12 +92,13 @@ make check  # lint, format, type and OpenAPI schema checks
 src/
   config/     settings, urls, celery app
   webhooks/   webhook domain app
+  demo/       opt-in demo receiver and seed command
 tests/
 ```
 
 ## Documentation
 
-[Architecture](docs/architecture.md) and [decision records](docs/adr/README.md). Part of the design is still planned, each page says what exists.
+[Architecture](docs/architecture.md) and [decision records](docs/adr/README.md).
 
 ## Coding agents
 

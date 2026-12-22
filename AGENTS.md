@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Outgoing webhook delivery service on Django, Django REST Framework, Celery and PostgreSQL. It is a public reference implementation: code and docs must agree, and the hard parts (transactions, concurrency, retries) must be done properly. So far there is the foundation, the data model, event ingest, the REST API, delivery with retries and crash recovery, redelivery, the admin, and SSRF protection; demo mode does not exist yet.
+Outgoing webhook delivery service on Django, Django REST Framework, Celery and PostgreSQL. It is a public reference implementation: code and docs must agree, and the hard parts (transactions, concurrency, retries) must be done properly. It covers event ingest, a REST API, delivery with retries and crash recovery, redelivery, an admin, SSRF protection and an opt-in demo mode.
 
 ## Commands
 
@@ -8,6 +8,7 @@ Outgoing webhook delivery service on Django, Django REST Framework, Celery and P
 make install     # uv sync + pre-commit hooks
 make up          # PostgreSQL and Redis in Docker
 make down        # stop them and the app profile, keeping the data
+make demo        # the whole service in Docker with demo data
 make migrations  # generate migrations from model changes
 make migrate     # apply migrations
 make run         # dev server on http://127.0.0.1:8000
@@ -28,9 +29,10 @@ Change dependencies only with `uv add` / `uv remove`; never edit `uv.lock` by ha
 
 - `src/config/`: settings, URLs, Celery app
 - `src/webhooks/`: the webhook domain app
+- `src/demo/`: demo receiver and seed command, installed only with `DEMO_ENABLED`
 - `tests/`: pytest suite
 
-What is planned and where it goes: [docs/architecture.md](docs/architecture.md).
+How it is built: [docs/architecture.md](docs/architecture.md).
 
 ## Conventions
 

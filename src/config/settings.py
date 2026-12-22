@@ -36,6 +36,11 @@ INSTALLED_APPS = [
     "webhooks",
 ]
 
+# A receiver that needs no authentication and a command that creates an admin: opt-in only.
+DEMO_ENABLED = env.bool("DEMO_ENABLED", default=False)
+if DEMO_ENABLED:
+    INSTALLED_APPS.append("demo")
+
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",

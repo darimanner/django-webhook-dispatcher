@@ -1,4 +1,4 @@
-.PHONY: install up down migrations migrate run worker beat test check audit
+.PHONY: install up down demo migrations migrate run worker beat test check audit
 
 install:
 	uv sync
@@ -9,6 +9,16 @@ up:
 
 down:
 	docker compose --profile app down
+
+# The whole service in demo mode. Shell values win over a local env file, and the key is new on
+# every run, which only logs admin sessions out. ALLOWED_HOSTS exported by the caller is kept.
+demo:
+	@export DEMO_ENABLED=true WEBHOOKS_TRUSTED_HOSTS=web WEBHOOKS_RETRY_BASE_SECONDS=2 \
+		ALLOWED_HOSTS="localhost,127.0.0.1,web,$$ALLOWED_HOSTS" \
+		SECRET_KEY="$$(head -c 48 /dev/urandom | base64 | tr -d '\n')" \
+		&& docker compose --profile app up -d --wait \
+		&& docker compose --profile app exec -T web python manage.py seed_demo \
+			--base-url "http://$$(docker compose --profile app port web 8000)"
 
 migrations:
 	uv run python src/manage.py makemigrations

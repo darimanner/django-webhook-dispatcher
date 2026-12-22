@@ -1,30 +1,24 @@
 # Project structure
 
-> Status: partially implemented. `demo` is planned; the principles apply to all code from now on.
+> Status: implemented. The principles apply to all code.
 
-## Today
+## Layout
 
 ```
 src/
-  config/     settings, urls (admin, health, API, schema and docs), celery app
-  webhooks/   the domain app: models, their migrations, services/ (ingest, delivery, queue), tasks.py, admin.py, targets.py, signing.py, retry.py, sender.py, api/
-tests/        health endpoint, app registration, proxy settings, model constraints, ingest, targets, signature, retry delays, sender, delivery, queue, task, API, admin
-```
-
-## Planned
-
-```
-src/webhooks/
-  models.py
-  api/         serializers, views, urls
-  services/    event ingest, delivery (claim, record), queue (publishing)
-  tasks.py     Celery tasks
-  admin.py
-  signing.py   request signature
-  retry.py     backoff schedule
-  targets.py   which URLs may be called
-  sender.py    the outgoing HTTP request
-src/demo/      opt-in demo receiver and seed command
+  config/       settings, urls (admin, health, API, schema and docs), celery app
+  webhooks/     the domain app
+    models.py
+    api/        serializers, views, urls
+    services/   event ingest, delivery (claim, record), queue (publishing)
+    tasks.py    Celery tasks
+    admin.py
+    signing.py  request signature
+    retry.py    backoff schedule
+    targets.py  which URLs may be called
+    sender.py   the outgoing HTTP request
+  demo/         opt-in demo receiver and seed command
+tests/          health endpoint, app registration, proxy settings, model constraints, ingest, targets, signature, retry delays, sender, delivery, queue, task, API, admin, demo mode
 ```
 
 Views and tasks stay thin: they parse input, call a service and shape the result. There is no repository or unit of work layer ([ADR-0001](../adr/0001-services-over-the-django-orm.md)).

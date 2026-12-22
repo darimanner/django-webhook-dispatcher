@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model, the API, the flow, the request, the signature, the retry schedule, the attempt limit, redelivery, the admin, the beat sweep and the SSRF protection exist. Demo mode is planned.
+> Status: implemented.
 
 ## Data model
 
@@ -86,4 +86,9 @@ A `POST` with the compact UTF-8 JSON body `{"type", "timestamp", "data"}`, where
 
 ## Demo mode
 
-Off by default. `DEMO_ENABLED=true` adds a `demo` app: a receiver with `ok`, `flaky` and `down` paths that verifies signatures, and a `seed_demo` command that creates endpoints for them, an API token and an admin with a random password printed once. Nothing wipes the database: the instance belongs to whoever started it.
+Off by default. `DEMO_ENABLED=true` adds the `demo` app, `make demo` runs it in Docker Compose ([ADR-0007](../adr/0007-opt-in-demo-mode.md)).
+
+- `POST /demo/receiver/{ok|flaky|down}/` needs no authentication. It verifies the signature over the raw body with a timestamp tolerance of 5 minutes and answers 401 if that fails. A verified request gets 204 from `ok`, 503 from `down`, and one of the two at random from `flaky`
+- `manage.py seed_demo` creates an endpoint for each path (event type `demo.ping`), the superuser `demo` and its API token. It creates only what is missing and prints the random password and the token only when it creates them
+- Each process logs a warning at startup
+- Nothing wipes the database: the instance belongs to whoever started it

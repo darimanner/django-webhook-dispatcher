@@ -14,7 +14,12 @@ from webhooks.models import Delivery, Endpoint, Event
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 # Off by default, so a fresh process must not inherit them from the test run.
-OPT_IN_VARIABLES = ("CSRF_TRUSTED_ORIGINS", "SECURE_COOKIES", "TRUST_X_FORWARDED_PROTO")
+OPT_IN_VARIABLES = (
+    "CSRF_TRUSTED_ORIGINS",
+    "DEMO_ENABLED",
+    "SECURE_COOKIES",
+    "TRUST_X_FORWARDED_PROTO",
+)
 
 
 @pytest.fixture

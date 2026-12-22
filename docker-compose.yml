@@ -6,14 +6,25 @@ services:
       POSTGRES_PASSWORD: webhooks
       POSTGRES_DB: webhooks
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # -h forces TCP: the first-boot init server listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "webhooks", "-d", "webhooks"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   redis:
-    image: redis:7
+    image: redis:8
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
 volumes:
   pgdata:

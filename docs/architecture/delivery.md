@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: planned. None of this is implemented yet.
+> Status: partially implemented. The data model, the API (without `redeliver`), the flow, the request, the signature, the retry schedule, the attempt limit, the beat sweep and the SSRF protection exist. The admin and demo mode are planned.
 
 ## Data model
 
@@ -14,46 +14,69 @@
 - `Delivery.status` is `pending`, `succeeded` or `failed`
 - Unique: (event, endpoint) and (delivery, number)
 - `next_attempt_at` is set exactly when the status is `pending`, enforced by a check constraint and covered by a partial index
+- An index on `created_at` and `id` serves the newest-first list of deliveries, so an unfiltered page costs the same however long the log is
+- `completed_at` is set exactly when the status is not `pending`, also a check constraint
+- Deleting an event removes its deliveries and their attempts
 - Foreign keys to `Endpoint` are `PROTECT`, and the API has no delete for endpoints, only `is_active=false`, so the log survives
 
 ## API
 
-Token authentication, JSON, OpenAPI schema with Swagger UI.
+Routes live under `/api/v1/`: token (or session) authentication, JSON only. The OpenAPI schema (`/api/schema/`) and Swagger UI (`/api/docs/`) are public.
 
-- `endpoints/`: list, create, retrieve, patch
-- `events/`: create, retrieve. With an `Idempotency-Key` header, the same key and content returns the existing event (200) and different content returns 409. Payloads are limited to 256 KB
-- `deliveries/`: list (filtered by status, endpoint, event), retrieve with attempts, `redeliver` (409 while pending)
+- `endpoints/`: list (cursor pagination, newest first), create, retrieve, patch. A patch writes only the fields it was sent, so it cannot undo a concurrent switch-off
+- `events/`: create, retrieve. The body is `{"type": ..., "payload": {...}}`. With an `Idempotency-Key` header (1 to 255 characters), the same key and content returns the existing event (200) and different content returns 409. A payload is at most 256 KB as compact UTF-8 JSON and 100 levels deep
+- `deliveries/`: list (cursor pagination, newest first, filtered by status, endpoint, event), retrieve with attempts, `redeliver` (planned, 409 while pending)
 
-The admin shows the same delivery log, read-only, with a redeliver action.
+Input that PostgreSQL cannot store (NUL, a lone surrogate, a number that is not finite) is a 400.
+
+The admin (planned) shows the same delivery log, read-only, with a redeliver action.
 
 ## Flow
 
-1. `POST /api/v1/events/` stores the event and one delivery per active subscribed endpoint in one transaction.
-2. `on_commit(robust=True)` enqueues each delivery. If the broker is down the request still succeeds.
+1. `POST /api/v1/events/` stores the event and one delivery per active subscribed endpoint in one transaction. A repeated idempotency key creates nothing ([ADR-0003](../adr/0003-idempotent-event-ingest.md)).
+2. `on_commit(robust=True)` publishes one task per delivery. If the broker is down the request still succeeds, at most about 2 s later: publishing is not retried, and after the first failure the remaining deliveries are left to the sweep.
 3. The worker claims the row with `SELECT ... FOR UPDATE SKIP LOCKED`, only if it is pending, due and its endpoint is active. It increments `attempt_count`, moves `next_attempt_at` one lease (60 s) ahead and commits.
-4. It sends the request outside any transaction. The task's soft time limit (30 s) is shorter than the lease.
+4. It sends the request outside any transaction. The task's soft time limit (30 s) is shorter than the lease; hitting it before the receiver answered is a failed attempt. What the soft limit cannot interrupt, such as a DNS lookup that hangs, ends at the hard limit (45 s): the worker process is killed, nothing is logged and the lease takes over as after a crash.
 5. It always logs the attempt, but changes the delivery only if `attempt_count` still equals the claimed number, so a late worker cannot overwrite a newer outcome.
-6. A crashed worker needs no special status: the lease runs out and the row is due again. A row claimed with no attempts left becomes `failed`.
+6. A crashed worker needs no special status: the lease runs out and the row is due again. If the crash took the last attempt, the next claim marks the row `failed` and sends nothing; if that worker was only slow and still reports a success, the row becomes `succeeded` after all. A crashed attempt is counted but not logged, so the log can hold fewer attempts than `attempt_count`.
 
-Beat sweeps due rows every 10 s, in batches. Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md).
+Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md), and [ADR-0004](../adr/0004-leased-claims-at-least-once.md) for when a receiver gets an event twice.
+
+## Sweep
+
+Every 10 s beat queues a sweep. It runs on the worker and queues up to 500 due deliveries of active endpoints, the longest overdue first. Retries, lost messages and claims of crashed workers all come back this way.
+
+- A sweep sends nothing and changes no row. It also queues deliveries with no attempts left, so that the claim can fail them
+- A sweep that waited 10 s behind other tasks is dropped, because the next one finds the same rows. While the worker is further behind than that, retries wait until it catches up
+- The worker and beat reconnect to Redis on their own, however long it was down. The pause between the worker's tries grows with the length of the outage
 
 ## Retries
 
 - 2xx is success. Everything else fails the attempt, 3xx and 4xx included
-- 8 attempts. The delay after attempt `n` is `min(30 s * 4^(n-1), 12 h)` with 20% jitter either way, about 23 hours in total
+- 8 attempts. The delay after attempt `n` is `min(30 s * 4^(n-1), 12 h)` with 20% jitter either way, about 23 hours in total. `WEBHOOKS_RETRY_BASE_SECONDS` changes the 30 s
 - Deliveries to an inactive endpoint wait, and resume when it is reactivated
 - Manual redelivery of a finished delivery grants one more attempt and keeps the same `webhook-id`
 
+## Request
+
+A `POST` with the compact UTF-8 JSON body `{"type", "timestamp", "data"}`, where `timestamp` is when the event was created and `data` is its payload.
+
+- Connect, write and each read may take 10 s; the task's time limits bound the whole attempt
+- Only the first 1 KB of the response is read, without decompression, and no new read starts after 10 s, then the connection is closed. The status line decides the outcome, even if the body breaks off or the time limit hits while it is read
+- DNS, connect, TLS, timeout, protocol and URL errors fail the attempt, and `error` says why
+- Logs never contain the secret or a full target URL, whose query string may hold a token
+
 ## Signature
 
-[Standard Webhooks](https://www.standardwebhooks.com): headers `webhook-id` (the event id), `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256>` over `{id}.{timestamp}.{body}`. The secret is `whsec_<base64>` and only the create call returns it. It is stored in plain text because signing needs it; the admin does not show it.
+[Standard Webhooks](https://www.standardwebhooks.com): headers `webhook-id` (the event id), `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256>` over `{id}.{timestamp}.{body}`. The secret is `whsec_<base64>` and only the create call returns it. It is stored in plain text because signing needs it; the admin does not show it. See [ADR-0005](../adr/0005-standard-webhooks-signature.md).
 
 ## SSRF protection
 
 - https only, no credentials in the URL, redirects off, proxy environment variables ignored
-- The host is resolved and rejected if any address is not globally routable, is multicast or is NAT64 (`64:ff9b::/96`)
-- The connection goes to the checked address, while `Host` and SNI keep the name, which closes DNS rebinding
-- The full check runs at send time; create and patch also validate the URL shape
+- The host is resolved once per attempt and refused if any of its addresses is not globally routable or is multicast. IPv6 must also be inside `2000::/3`, which leaves out the forms that wrap an IPv4 address, such as mapped and NAT64 ones
+- The connection goes to the checked address, IPv4 if there is one, while `Host` and the certificate check keep the name. This closes DNS rebinding ([ADR-0006](../adr/0006-ssrf-pinned-addresses.md))
+- The full check runs at send time; create and patch only validate the URL shape
+- A refused target is a failed attempt and is retried like any other. The error names the host but not the address
 - `WEBHOOKS_TRUSTED_HOSTS` (empty by default) lists exact hostnames exempt from the https and address checks, for internal and demo receivers
 
 ## Demo mode

@@ -1,0 +1,61 @@
+# Delivery
+
+> Status: planned. None of this is implemented yet.
+
+## Data model
+
+| Model | Fields |
+|---|---|
+| `Endpoint` | id (UUID), url, description, event_types (non-empty array of exact names), secret, is_active, timestamps |
+| `Event` | id (UUID), type, payload (JSON), idempotency_key (unique, nullable), created_at |
+| `Delivery` | id (UUID), event, endpoint, status, attempt_count, max_attempts, next_attempt_at, completed_at, created_at |
+| `DeliveryAttempt` | delivery, number, started_at, duration_ms, response_status, response_body (first 1 KB), error |
+
+- `Delivery.status` is `pending`, `succeeded` or `failed`
+- Unique: (event, endpoint) and (delivery, number)
+- `next_attempt_at` is set exactly when the status is `pending`, enforced by a check constraint and covered by a partial index
+- Foreign keys to `Endpoint` are `PROTECT`, and the API has no delete for endpoints, only `is_active=false`, so the log survives
+
+## API
+
+Token authentication, JSON, OpenAPI schema with Swagger UI.
+
+- `endpoints/`: list, create, retrieve, patch
+- `events/`: create, retrieve. With an `Idempotency-Key` header, the same key and content returns the existing event (200) and different content returns 409. Payloads are limited to 256 KB
+- `deliveries/`: list (filtered by status, endpoint, event), retrieve with attempts, `redeliver` (409 while pending)
+
+The admin shows the same delivery log, read-only, with a redeliver action.
+
+## Flow
+
+1. `POST /api/v1/events/` stores the event and one delivery per active subscribed endpoint in one transaction.
+2. `on_commit(robust=True)` enqueues each delivery. If the broker is down the request still succeeds.
+3. The worker claims the row with `SELECT ... FOR UPDATE SKIP LOCKED`, only if it is pending, due and its endpoint is active. It increments `attempt_count`, moves `next_attempt_at` one lease (60 s) ahead and commits.
+4. It sends the request outside any transaction. The task's soft time limit (30 s) is shorter than the lease.
+5. It always logs the attempt, but changes the delivery only if `attempt_count` still equals the claimed number, so a late worker cannot overwrite a newer outcome.
+6. A crashed worker needs no special status: the lease runs out and the row is due again. A row claimed with no attempts left becomes `failed`.
+
+Beat sweeps due rows every 10 s, in batches. Duplicate task messages are harmless: the second claim finds nothing due. See [ADR-0002](../adr/0002-delivery-state-in-postgres.md).
+
+## Retries
+
+- 2xx is success. Everything else fails the attempt, 3xx and 4xx included
+- 8 attempts. The delay after attempt `n` is `min(30 s * 4^(n-1), 12 h)` with 20% jitter either way, about 23 hours in total
+- Deliveries to an inactive endpoint wait, and resume when it is reactivated
+- Manual redelivery of a finished delivery grants one more attempt and keeps the same `webhook-id`
+
+## Signature
+
+[Standard Webhooks](https://www.standardwebhooks.com): headers `webhook-id` (the event id), `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256>` over `{id}.{timestamp}.{body}`. The secret is `whsec_<base64>` and only the create call returns it. It is stored in plain text because signing needs it; the admin does not show it.
+
+## SSRF protection
+
+- https only, no credentials in the URL, redirects off, proxy environment variables ignored
+- The host is resolved and rejected if any address is not globally routable, is multicast or is NAT64 (`64:ff9b::/96`)
+- The connection goes to the checked address, while `Host` and SNI keep the name, which closes DNS rebinding
+- The full check runs at send time; create and patch also validate the URL shape
+- `WEBHOOKS_TRUSTED_HOSTS` (empty by default) lists exact hostnames exempt from the https and address checks, for internal and demo receivers
+
+## Demo mode
+
+Off by default. `DEMO_ENABLED=true` adds a `demo` app: a receiver with `ok`, `flaky` and `down` paths that verifies signatures, and a `seed_demo` command that creates endpoints for them, an API token and an admin with a random password printed once. Nothing wipes the database: the instance belongs to whoever started it.

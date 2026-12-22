@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Outgoing webhook delivery service on Django, Django REST Framework, Celery and PostgreSQL. It is a public portfolio project: code and docs must agree, and the hard parts (transactions, concurrency, retries) must be done properly. Only the foundation exists so far, there is no business logic yet.
+Outgoing webhook delivery service on Django, Django REST Framework, Celery and PostgreSQL. It is a public reference implementation: code and docs must agree, and the hard parts (transactions, concurrency, retries) must be done properly. Only the foundation exists so far, there is no business logic yet.
 
 ## Commands
 
@@ -30,6 +30,8 @@ Change dependencies only with `uv add` / `uv remove`; never edit `uv.lock` by ha
 - `src/webhooks/`: the webhook domain app
 - `tests/`: pytest suite
 
+What is planned and where it goes: [docs/architecture.md](docs/architecture.md).
+
 ## Conventions
 
 - Dependencies point one way: api, admin, tasks -> services -> models. The signing, retry and targets modules import no Django models. Nothing in `webhooks` imports `demo`.
@@ -37,6 +39,7 @@ Change dependencies only with `uv add` / `uv remove`; never edit `uv.lock` by ha
 - Services raise typed domain exceptions; only the API layer turns them into HTTP responses.
 - Transactions are explicit and short, with no network call inside one. List endpoints have no N+1 queries.
 - Comments only for the non-obvious why. English everywhere.
+- Architecture changes get an ADR in [docs/adr/](docs/adr/README.md). Docs under `docs/architecture/` carry a status line and must match the code. The full principles are in [structure.md](docs/architecture/structure.md).
 
 ## Agent config
 

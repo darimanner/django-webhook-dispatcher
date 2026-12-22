@@ -1,0 +1,21 @@
+# Architecture Decision Records
+
+A log of significant architectural decisions, in Michael Nygard's ADR format.
+
+Each decision is documented once, when it is made. If it is revisited, a new ADR is written with the status `Supersedes ADR-XXXX`, and the old one is marked `Superseded by ADR-YYYY`.
+
+## Format
+
+See [template.md](template.md). An ADR is short: 1 page, 2 at most.
+
+## When to write an ADR
+
+- Choosing between several approaches with long-term consequences
+- Introducing a new pattern into the codebase
+- Changing an existing architectural decision
+- Deliberately taking a worse option, with the justification
+
+## Index
+
+- [0001 - Services over the Django ORM](0001-services-over-the-django-orm.md)
+- [0002 - Delivery state in PostgreSQL](0002-delivery-state-in-postgres.md)

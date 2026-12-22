@@ -44,6 +44,10 @@ src/
 tests/
 ```
 
+## Documentation
+
+[Architecture](docs/architecture.md) and [decision records](docs/adr/README.md). Most of the design is planned, each page says what exists.
+
 ## Coding agents
 
 [agents-setup](https://github.com/darimanner/agents-setup) turns one shared config ([`AGENTS.md`](AGENTS.md) and [`.agents/`](.agents)) into the native setup of Claude Code, Codex, OpenCode, GitHub Copilot and others.

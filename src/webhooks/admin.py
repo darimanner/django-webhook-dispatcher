@@ -16,6 +16,7 @@ from webhooks.models import (
     Endpoint,
     Event,
     check_distinct_event_types,
+    validate_event_type,
 )
 from webhooks.services.delivery import redeliver_finished
 from webhooks.targets import UnsafeTarget, validate_url
@@ -51,6 +52,8 @@ class EndpointForm(_ModelForm):
 
     def clean_event_types(self) -> list[str]:
         event_types: list[str] = self.cleaned_data["event_types"]
+        for name in event_types:
+            validate_event_type(name)
         check_distinct_event_types(event_types)
         return event_types
 

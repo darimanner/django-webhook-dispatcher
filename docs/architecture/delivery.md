@@ -6,7 +6,7 @@
 
 | Model | Fields |
 |---|---|
-| `Endpoint` | id (UUID), url, description, event_types (non-empty array of distinct exact names), secret, is_active, timestamps |
+| `Endpoint` | id (UUID), url, description, event_types (non-empty array of distinct exact names, no wildcards), secret, is_active, timestamps |
 | `Event` | id (UUID), type, payload (JSON), idempotency_key (unique, nullable), created_at |
 | `Delivery` | id (UUID), event, endpoint, status, attempt_count, max_attempts, next_attempt_at, completed_at, created_at |
 | `DeliveryAttempt` | delivery, number, started_at, duration_ms, response_status, response_body (first 1 KB), error |
@@ -25,6 +25,7 @@ Routes live under `/api/v1/`: token (or session) authentication, JSON only. The 
 
 - `endpoints/`: list (cursor pagination, newest first), create, retrieve, patch. A patch writes only the fields it was sent, so it cannot undo a concurrent switch-off
 - `events/`: create, retrieve. The body is `{"type": ..., "payload": {...}}`. With an `Idempotency-Key` header (1 to 255 characters), the same key and content returns the existing event (200) and different content returns 409. A payload is at most 256 KB as compact UTF-8 JSON and 100 levels deep
+- An event type name, in an event or in a subscription, is 1 to 100 of the characters `A-Z a-z 0-9 _ . -`, anything else is a 400. It is checked on input, by the API and the admin form, not by the database
 - `deliveries/`: list (cursor pagination, newest first, filtered by status, endpoint, event), retrieve with attempts, `redeliver` (`POST`, 202 with the reopened delivery, 409 while it is pending)
 
 Input that PostgreSQL cannot store (NUL, a lone surrogate, a number that is not finite) is a 400.

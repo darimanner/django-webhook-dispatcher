@@ -173,6 +173,8 @@ def test_endpoint_can_be_changed_without_showing_or_replacing_the_secret(
         ("event_types", "order.created,,order.paid", "Item 2 in the array did not validate"),
         ("event_types", "order.created, order.created", "Event types must not repeat."),
         ("event_types", "x" * 101, "Item 1 in the array did not validate"),
+        ("event_types", "order created", "may use only"),
+        ("event_types", "order.paid, order.*", "may use only"),
     ],
 )
 def test_endpoint_form_refuses_what_the_api_refuses(
@@ -185,6 +187,10 @@ def test_endpoint_form_refuses_what_the_api_refuses(
     assert list(errors) == [field]
     assert message in errors[field][0]
     assert not Endpoint.objects.exists()
+
+
+def test_the_delivery_list_is_named_in_plural(admin_client: Client) -> None:
+    assert "Deliveries" in admin_client.get(reverse("admin:index")).content.decode()
 
 
 def test_endpoints_cannot_be_deleted(

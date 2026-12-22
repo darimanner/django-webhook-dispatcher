@@ -278,6 +278,9 @@ __pypackages__/
 celerybeat-schedule
 celerybeat.pid
 
+# collectstatic output
+staticfiles/
+
 # SageMath parsed files
 *.sage.py
 

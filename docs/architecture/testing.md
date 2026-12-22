@@ -5,7 +5,7 @@
 ## Today
 
 - pytest with pytest-django, against PostgreSQL: `make up`, then `make test`, which takes its settings from `.env.example`
-- Tests cover the health endpoint (answers without a database query), app registration, the model constraints, event ingest, the URL shape check, the signature, the retry delays, the outgoing request, the claim and the attempt log, the attempt limit, the deliver and sweep tasks, the beat schedule, publishing with a broken broker, and the API, including input PostgreSQL cannot store
+- Tests cover the health endpoint (answers without a database query), app registration, the model constraints, event ingest, the URL shape and address checks, the signature, the retry delays, the outgoing request, the claim and the attempt log, the attempt limit, the deliver and sweep tasks, the beat schedule, publishing with a broken broker, and the API, including input PostgreSQL cannot store
 - Outgoing HTTP is faked at the httpx transport, except where the network itself is tested: that uses a local server
 - No test needs Redis: the `published` fixture in `tests/conftest.py` keeps task messages in a list
 - The race of two requests with one idempotency key runs on two real database connections that meet just before the insert

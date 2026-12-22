@@ -1,6 +1,6 @@
 # Delivery
 
-> Status: partially implemented. The data model exists, everything else is planned.
+> Status: partially implemented. The data model and the ingest service (flow step 1 without the HTTP route) exist, everything else is planned.
 
 ## Data model
 
@@ -30,7 +30,7 @@ The admin shows the same delivery log, read-only, with a redeliver action.
 
 ## Flow
 
-1. `POST /api/v1/events/` stores the event and one delivery per active subscribed endpoint in one transaction.
+1. `POST /api/v1/events/` stores the event and one delivery per active subscribed endpoint in one transaction. A repeated idempotency key creates nothing ([ADR-0003](../adr/0003-idempotent-event-ingest.md)).
 2. `on_commit(robust=True)` enqueues each delivery. If the broker is down the request still succeeds.
 3. The worker claims the row with `SELECT ... FOR UPDATE SKIP LOCKED`, only if it is pending, due and its endpoint is active. It increments `attempt_count`, moves `next_attempt_at` one lease (60 s) ahead and commits.
 4. It sends the request outside any transaction. The task's soft time limit (30 s) is shorter than the lease.

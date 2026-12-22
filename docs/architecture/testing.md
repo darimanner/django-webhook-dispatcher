@@ -5,7 +5,8 @@
 ## Today
 
 - pytest with pytest-django, against PostgreSQL: `make up`, then `make test`, which takes its settings from `.env.example`
-- Tests cover the health endpoint (answers without a database query), app registration and the model constraints
+- Tests cover the health endpoint (answers without a database query), app registration, the model constraints and event ingest
+- The race of two requests with one idempotency key runs on two real database connections that meet just before the insert
 - `make check` runs ruff, `mypy --strict` and the uv lock check
 - CI runs the dependency audit (`make audit`), `make check`, a check that no migration is missing, `make test` against a PostgreSQL service and a Docker image build
 

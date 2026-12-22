@@ -1,0 +1,47 @@
+# AGENTS.md
+
+Outgoing webhook delivery service on Django, Django REST Framework, Celery and PostgreSQL. It is a public portfolio project: code and docs must agree, and the hard parts (transactions, concurrency, retries) must be done properly. Only the foundation exists so far, there is no business logic yet.
+
+## Commands
+
+```bash
+make install     # uv sync + pre-commit hooks
+make up          # PostgreSQL and Redis in Docker
+make down        # stop them
+make migrations  # generate migrations from model changes
+make migrate     # apply migrations
+make run         # dev server on http://127.0.0.1:8000
+make worker      # Celery worker
+make beat        # Celery beat, run exactly one
+make test        # pytest against PostgreSQL (make up first)
+make check       # pre-commit: file checks, ruff, uv lock check, mypy --strict
+make audit       # pip-audit over the locked runtime dependencies
+```
+
+`make run`, `make migrate`, `make worker` and `make beat` read settings from a local env file, created from `.env.example` (see the README).
+
+`make check` runs pre-commit on tracked files only, so `git add` new files before running it.
+
+Change dependencies only with `uv add` / `uv remove`; never edit `uv.lock` by hand.
+
+## Layout
+
+- `src/config/`: settings, URLs, Celery app
+- `src/webhooks/`: the webhook domain app
+- `tests/`: pytest suite
+
+## Conventions
+
+- Dependencies point one way: api, admin, tasks -> services -> models. The signing, retry and targets modules import no Django models. Nothing in `webhooks` imports `demo`.
+- One reason to change per module. Collaborators that touch the network are passed in. No interface with a single implementation.
+- Services raise typed domain exceptions; only the API layer turns them into HTTP responses.
+- Transactions are explicit and short, with no network call inside one. List endpoints have no N+1 queries.
+- Comments only for the non-obvious why. English everywhere.
+
+## Agent config
+
+`.agents/` is the shared config for coding agents, applied with [agents-setup](https://github.com/darimanner/agents-setup). Edit the sources there and run `npx agents-setup sync`; never edit or commit the generated files.
+
+## Workflow
+
+Branch from `main`, small commits with a plain imperative subject, `make check` and `make test` green, pull request into `main`.

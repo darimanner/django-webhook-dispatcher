@@ -16,24 +16,23 @@ Outgoing webhook delivery service: accepts events, fans them out to subscribed e
 
 ```bash
 cp .env.example .env
-docker compose up -d
-uv sync
-uv run python src/manage.py migrate
-uv run python src/manage.py runserver
+make install
+make up
+make migrate
+make run
 ```
 
 Celery worker:
 
 ```bash
-cd src && uv run celery -A config worker -l info
+make worker
 ```
 
 ## Development
 
 ```bash
-uv run pytest
-uv run ruff check .
-uv run ruff format .
+make test   # needs make up
+make check  # lint, format and type checks
 ```
 
 ## Layout
@@ -44,3 +43,14 @@ src/
   webhooks/   webhook domain app
 tests/
 ```
+
+## Coding agents
+
+[agents-setup](https://github.com/darimanner/agents-setup) turns one shared config ([`AGENTS.md`](AGENTS.md) and [`.agents/`](.agents)) into the native setup of Claude Code, Codex, OpenCode, GitHub Copilot and others.
+
+```bash
+npx agents-setup install --agent claude-code   # or codex, opencode, copilot; needs Node.js 24
+npx agents-setup approve                       # review what can run on your machine
+```
+
+You get the project's conventions, a rule for migrations, the [Context7](https://context7.com) docs server, a hook that formats edited Python files with ruff, and a block on reading `.env` files and keys (partial in some agents, `install` says which). The generated files stay out of git.

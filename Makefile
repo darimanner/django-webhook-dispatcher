@@ -1,4 +1,4 @@
-.PHONY: install up down migrate run worker beat test check audit
+.PHONY: install up down migrations migrate run worker beat test check audit
 
 install:
 	uv sync
@@ -9,6 +9,9 @@ up:
 
 down:
 	docker compose down
+
+migrations:
+	uv run python src/manage.py makemigrations
 
 migrate:
 	uv run python src/manage.py migrate

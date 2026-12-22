@@ -15,7 +15,8 @@ def generate_secret() -> str:
 
 class Endpoint(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    url = models.URLField(max_length=2048)
+    # Not a URLField: its validator refuses internal hosts without a dot, such as http://web:8000.
+    url = models.CharField(max_length=2048)
     description = models.TextField(blank=True)
     event_types = ArrayField(models.CharField(max_length=EVENT_TYPE_MAX_LENGTH))
     secret = models.CharField(max_length=64, default=generate_secret)
@@ -64,7 +65,10 @@ class Delivery(models.Model):
     Status = DeliveryStatus
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="deliveries")
+    # No own index: the unique constraint below already starts with this column.
+    event = models.ForeignKey(
+        Event, on_delete=models.CASCADE, related_name="deliveries", db_index=False
+    )
     endpoint = models.ForeignKey(Endpoint, on_delete=models.PROTECT, related_name="deliveries")
     status = models.CharField(max_length=9, choices=DeliveryStatus, default=DeliveryStatus.PENDING)
     attempt_count = models.PositiveSmallIntegerField(default=0)
@@ -105,7 +109,10 @@ class Delivery(models.Model):
 
 
 class DeliveryAttempt(models.Model):
-    delivery = models.ForeignKey(Delivery, on_delete=models.CASCADE, related_name="attempts")
+    # No own index, for the same reason as Delivery.event.
+    delivery = models.ForeignKey(
+        Delivery, on_delete=models.CASCADE, related_name="attempts", db_index=False
+    )
     number = models.PositiveSmallIntegerField()
     started_at = models.DateTimeField()
     duration_ms = models.PositiveIntegerField()

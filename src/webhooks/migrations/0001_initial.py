@@ -23,7 +23,7 @@ class Migration(migrations.Migration):
                         default=uuid.uuid4, editable=False, primary_key=True, serialize=False
                     ),
                 ),
-                ("url", models.URLField(max_length=2048)),
+                ("url", models.CharField(max_length=2048)),
                 ("description", models.TextField(blank=True)),
                 (
                     "event_types",

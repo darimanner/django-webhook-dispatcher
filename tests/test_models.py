@@ -30,6 +30,12 @@ def test_endpoint_str_hides_the_secret(make_endpoint: Callable[..., Endpoint]) -
     assert endpoint.secret not in str(endpoint)
 
 
+def test_endpoint_accepts_an_internal_host_without_a_dot(
+    make_endpoint: Callable[..., Endpoint],
+) -> None:
+    make_endpoint(url="http://web:8000/hook").full_clean()
+
+
 def test_endpoint_without_event_types_is_rejected(
     make_endpoint: Callable[..., Endpoint],
 ) -> None:
